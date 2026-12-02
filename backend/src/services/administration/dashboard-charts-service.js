@@ -6,6 +6,8 @@
 // range; snapshot charts (inventory status, receivables vs payables) ignore it.
 
 const SALES_VOUCHER_CODE = "SALES_VOUCHER";
+const STOCK_PURCHASE_POSTING_SQL = "ag.account_type = ? AND ag.code = ? AND vh.voucher_type_code IN (?, ?)";
+const STOCK_PURCHASE_POSTING_BINDINGS = ["ASSET", "inventory_rm", "PI", "PR"];
 const { normalizeDateOnly } = require("../../utils/date-only");
 const { HttpError } = require("../../middleware/errors/http-error");
 const { createTaskQueue } = require("../../utils/task-queue");
@@ -81,9 +83,8 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
 
   const canSales = getCan(can, "REPORT", "sales_report");
   const canPurchase = getCan(can, "REPORT", "purchase_report");
-  const canFinancial =
-    getCan(can, "REPORT", "profit_and_loss") || getCan(can, "REPORT", "expense_trends");
   const canRevenue = getCan(can, "REPORT", "profit_and_loss");
+  const canFinancial = canRevenue || getCan(can, "REPORT", "expense_trends");
   const canProduction = getCan(can, "REPORT", "production_report");
   const canInventory =
     getCan(can, "REPORT", "stock_quantity") || getCan(can, "REPORT", "stock_ledger");
@@ -111,10 +112,12 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
     .where({ "vh.voucher_type_code": SALES_VOUCHER_CODE, "vh.status": "APPROVED", "vl.line_kind": "SKU" })
     .whereBetween("vh.voucher_date", [fromKey, toKey])
     .timeout(12000, { cancel: true });
-  const salesBuckets = () => salesLines()
+  let salesBucketRows;
+  const salesBuckets = () => salesBucketRows ??= salesLines()
     .groupByRaw(`to_char(vh.voucher_date, '${pgFmt}')`)
     .select(knex.raw(`to_char(vh.voucher_date, '${pgFmt}') as k`))
-    .select(knex.raw("COALESCE(SUM(vl.amount),0) as v"));
+    .select(knex.raw("COALESCE(SUM(vl.amount),0) as v"))
+    .then((rows) => rows);
 
   // ---- 1) Monthly Sales Trend (sales voucher net amount) ------------------
   const salesTrend = () =>
@@ -153,25 +156,41 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
       };
     });
 
-  // ---- 2) Revenue vs Expenses (GL) ---------------------------------------
+  // Inventory postings for purchase invoices and returns carry the discount-
+  // adjusted stock cost. Other inventory movements and purchases posted to
+  // expense accounts must stay out of this series.
   const revenueVsExpenses = () =>
-    safe("revenueVsExpenses", { labels: bucketKeys, revenue: [], expense: [] }, async () => {
+    safe("revenueVsExpenses", { labels: bucketKeys, revenue: [], expense: [], stockPurchases: [] }, async () => {
       const rows = await knex("erp.gl_entry as ge")
         .join("erp.accounts as a", "a.id", "ge.account_id")
         .join("erp.account_groups as ag", "ag.id", "a.subgroup_id")
         .modify(approvedVoucherScope)
-        .whereIn("ag.account_type", canRevenue ? ["REVENUE", "EXPENSE"] : ["EXPENSE"])
+        .where((qb) => {
+          qb.whereIn("ag.account_type", canRevenue ? ["REVENUE", "EXPENSE"] : ["EXPENSE"]);
+          if (canPurchase) {
+            qb.orWhereRaw(`(${STOCK_PURCHASE_POSTING_SQL})`, STOCK_PURCHASE_POSTING_BINDINGS);
+          }
+        })
         .whereBetween("ge.entry_date", [fromKey, toKey])
         .modify((qb) => applyBranchScope(req, qb, "ge.branch_id"))
         .groupByRaw(`to_char(ge.entry_date, '${pgFmt}')`)
         .select(knex.raw(`to_char(ge.entry_date, '${pgFmt}') as k`))
         .select(knex.raw("COALESCE(SUM(CASE WHEN ag.account_type='REVENUE' THEN COALESCE(ge.cr,0)-COALESCE(ge.dr,0) ELSE 0 END),0) as rev"))
         .select(knex.raw("COALESCE(SUM(CASE WHEN ag.account_type='EXPENSE' THEN COALESCE(ge.dr,0)-COALESCE(ge.cr,0) ELSE 0 END),0) as exp"))
+        .modify((qb) => {
+          if (canPurchase) {
+            qb.select(knex.raw(
+              `COALESCE(SUM(COALESCE(ge.dr,0)-COALESCE(ge.cr,0)) FILTER (WHERE ${STOCK_PURCHASE_POSTING_SQL}),0) as stock_purchases`,
+              STOCK_PURCHASE_POSTING_BINDINGS,
+            ));
+          }
+        })
         .timeout(12000, { cancel: true });
       return {
         labels: bucketKeys,
         revenue: canRevenue ? mapBuckets(rows, "rev") : [],
         expense: mapBuckets(rows, "exp"),
+        stockPurchases: canPurchase ? mapBuckets(rows, "stock_purchases") : [],
         hasData: rows.length > 0,
       };
     });
@@ -229,58 +248,58 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
     });
 
   // ---- 5) Top 10 Selling Products ----------------------------------------
-  // Two independent top-10 lists: one ranked by money, one by volume. They are
-  // separate queries because the ranking (and therefore which SKUs appear at
-  // all) differs per measure — a cheap high-volume article can top "dozens"
-  // while never entering the "amount" top 10.
-  const topProducts = () =>
+  const rankProducts = (groupByArticle = false) =>
     safe(
-      "topProducts",
+      groupByArticle ? "topProductsByArticle" : "topProducts",
       { labels: [], values: [], byDozens: { labels: [], values: [] } },
       async () => {
-        const amountRows = await salesLines()
-          .join("erp.skus as s", "s.id", "vl.sku_id")
-          .groupBy("s.sku_code")
-          .select("s.sku_code")
-          .select(knex.raw("COALESCE(SUM(vl.amount),0) as v"))
-          .orderBy("v", "desc")
-          .orderBy("s.sku_code", "asc")
-          .limit(10);
+        const salesOnly = "COALESCE(vl.meta->>'movement_kind','SALE') = 'SALE'";
+        const totals = salesLines().join("erp.skus as s", "s.id", "vl.sku_id");
+        if (groupByArticle) {
+          totals.join("erp.variants as v", "v.id", "s.variant_id")
+            .join("erp.items as i", "i.id", "v.item_id")
+            .groupBy("i.id", "i.code")
+            .select("i.id as product_id", "i.code as label");
+        } else {
+          totals.groupBy("s.id", "s.sku_code")
+            .select("s.id as product_id", "s.sku_code as label");
+        }
 
-        // Volume uses the canonical pairs expression (voucher_line.meta.total_pairs,
-        // falling back to vl.qty) and dozens = pairs / 12 — identical to the
-        // "Dozens Sold" KPI in dashboard-metrics-service.js, so the two reconcile.
-        // movement_kind filters out return lines.
-        const dozenRows = await knex("erp.voucher_line as vl")
-          .join("erp.voucher_header as vh", "vh.id", "vl.voucher_header_id")
-          .join("erp.skus as s", "s.id", "vl.sku_id")
-          .where("vh.voucher_type_code", SALES_VOUCHER_CODE)
-          .where("vh.status", "APPROVED")
-          .where("vl.line_kind", "SKU")
-          .whereRaw("COALESCE(vl.meta->>'movement_kind','SALE') = 'SALE'")
-          .whereBetween("vh.voucher_date", [fromKey, toKey])
-          .modify((qb) => applyBranchScope(req, qb, "vh.branch_id"))
-          .groupBy("s.sku_code")
-          .select("s.sku_code")
-          .select(
-            knex.raw(
-              "COALESCE(SUM(COALESCE((vl.meta->>'total_pairs')::numeric, vl.qty)),0) / 12.0 as v",
-            ),
-          )
-          .orderBy("v", "desc")
-          .orderBy("s.sku_code", "asc")
-          .limit(10).timeout(12000, { cancel: true });
+        // Return-only products can rank by net amount. A null dozen total
+        // sorts after all sold products and is excluded from the volume list.
+        totals.select(
+          knex.raw("COALESCE(SUM(vl.amount),0) as amount"),
+          knex.raw(`SUM(COALESCE(NULLIF(vl.meta->>'total_pairs', '')::numeric, vl.qty, 0)) FILTER (WHERE ${salesOnly}) / 12.0 as dozens`),
+        );
+        const ranked = knex.from(totals.as("totals")).select(
+          "label", "amount", "dozens",
+          knex.raw("ROW_NUMBER() OVER (ORDER BY amount DESC, label, product_id) as amount_rank"),
+          knex.raw("ROW_NUMBER() OVER (ORDER BY dozens DESC NULLS LAST, label, product_id) as dozen_rank"),
+        );
+        const rows = await knex.from(ranked.as("ranked"))
+          .where("amount_rank", "<=", 10)
+          .orWhere((qb) => qb.where("dozen_rank", "<=", 10).whereNotNull("dozens"))
+          .orderBy("amount_rank")
+          .timeout(12000, { cancel: true });
+        const amountRows = rows.filter((r) => r.amount_rank <= 10);
+        const dozenRows = rows.filter((r) => r.dozens != null && r.dozen_rank <= 10)
+          .sort((a, b) => a.dozen_rank - b.dozen_rank);
 
         return {
-          labels: amountRows.map((r) => r.sku_code),
-          values: amountRows.map((r) => toNumber(r.v)),
+          labels: amountRows.map((r) => r.label),
+          values: amountRows.map((r) => toNumber(r.amount)),
           byDozens: {
-            labels: dozenRows.map((r) => r.sku_code),
-            values: dozenRows.map((r) => Math.round(toNumber(r.v) * 10) / 10),
+            labels: dozenRows.map((r) => r.label),
+            values: dozenRows.map((r) => Math.round(toNumber(r.dozens) * 10) / 10),
           },
         };
       },
     );
+
+  const topProducts = async () => {
+    const [bySku, byArticle] = await Promise.all([rankProducts(), rankProducts(true)]);
+    return { ...bySku, byArticle };
+  };
 
   // ---- 6) Receivables vs Payables (bar, snapshot) -------------------------
   const partyBalanceTotal = async (partyTypes, direction) => {

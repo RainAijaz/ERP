@@ -9,11 +9,11 @@ const masterDataRoutes = require("./master_data");
 const hrPayrollRoutes = require("./hr-payroll");
 const {
   loadDashboardData,
+  loadRecentDashboardVouchers,
 } = require("../services/administration/dashboard-service");
 const { resolveDashboardPeriod } = require("../services/administration/dashboard-period-service");
 const {
-  loadDashboardMetrics,
-  loadBranchBreakdown,
+  loadAdminDashboardOverview,
 } = require("../services/administration/dashboard-metrics-service");
 const {
   loadDashboardCharts,
@@ -208,29 +208,26 @@ router.get("/", async (req, res, next) => {
     // The premium Admin Home dashboard (KPIs, alerts, analytics, activity feed)
     // is admin-only; other users keep the lightweight summary dashboard.
     const isAdmin = Boolean(req.user?.isAdmin);
+    const wantsHtml = Boolean(req.accepts("html"));
     const dashboardPeriod = resolveDashboardPeriod({ mode: req.query.periodMode });
-    // The activity feed is hydrated client-side from /dashboard/activity, so the
-    // filter-option lists are deliberately not loaded here.
-    const [dashboard, metrics, branchBreakdown] = await Promise.all([
-      loadDashboardData({
-        knex,
-        req,
-        can: res.locals.can,
-      }),
+    // Admin HTML uses the recent vouchers here and loads activity separately.
+    const [dashboard, overview] = await Promise.all([
+      isAdmin && wantsHtml
+        ? loadRecentDashboardVouchers({ knex, req }).then((recentVouchers) => ({ recentVouchers }))
+        : loadDashboardData({ knex, req, can: res.locals.can }),
       isAdmin
-        ? loadDashboardMetrics({
+        ? loadAdminDashboardOverview({
             knex,
             req,
             can: res.locals.can,
             period: dashboardPeriod,
+            includeBranchBreakdown: wantsHtml,
           })
-        : Promise.resolve(null),
-      isAdmin
-        ? loadBranchBreakdown({ knex, period: dashboardPeriod })
-        : Promise.resolve(null),
+        : null,
     ]);
+    const { metrics = null, branchBreakdown = null } = overview || {};
 
-    if (req.accepts("html")) {
+    if (wantsHtml) {
       return res.render("base/layouts/main", {
         title: res.locals.t("dashboard"),
         user: req.user,

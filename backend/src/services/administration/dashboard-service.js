@@ -79,6 +79,23 @@ const MASTER_DATA_ENTITY_TYPES = Array.from(
   ]),
 );
 
+const loadRecentDashboardVouchers = ({ knex, req }) =>
+  safeRows("recentVouchers", () => {
+    const qb = knex("erp.voucher_header as vh")
+      .leftJoin("erp.branches as b", "b.id", "vh.branch_id")
+      .select(
+        "vh.id",
+        "vh.voucher_no",
+        "vh.voucher_type_code",
+        "vh.voucher_date",
+        "vh.status",
+        "b.name as branch_name",
+      )
+      .orderBy("vh.id", "desc")
+      .limit(6);
+    return applyActiveBranchScope(req, qb, "vh.branch_id");
+  });
+
 const loadDashboardData = async ({ knex, req, can }) => {
   const now = new Date();
   const startOfDay = new Date(now);
@@ -215,21 +232,7 @@ const loadDashboardData = async ({ knex, req, can }) => {
           return applyActiveBranchScope(req, qb, "ar.branch_id");
         })
       : Promise.resolve([]),
-    safeRows("recentVouchers", () => {
-      const qb = knex("erp.voucher_header as vh")
-        .leftJoin("erp.branches as b", "b.id", "vh.branch_id")
-        .select(
-          "vh.id",
-          "vh.voucher_no",
-          "vh.voucher_type_code",
-          "vh.voucher_date",
-          "vh.status",
-          "b.name as branch_name",
-        )
-        .orderBy("vh.id", "desc")
-        .limit(6);
-      return applyActiveBranchScope(req, qb, "vh.branch_id");
-    }),
+    loadRecentDashboardVouchers({ knex, req }),
     safeRows("recentActivity", () => {
       const localizedUserNameColumn = String(req?.locale || "")
         .trim()
@@ -277,4 +280,5 @@ const loadDashboardData = async ({ knex, req, can }) => {
 
 module.exports = {
   loadDashboardData,
+  loadRecentDashboardVouchers,
 };

@@ -24,9 +24,7 @@ const { createTaskQueue } = require("../../utils/task-queue");
 const { resolveDashboardPeriod } = require("./dashboard-period-service");
 const { buildLowStockMaterialsQuery } = require("./dashboard-inventory-service");
 
-// Shared across dashboard requests so concurrent visitors cannot each flood
-// the connection pool with all 29 KPI queries. SQL and permission gates stay
-// unchanged; every requested metric still runs against current database data.
+// Bound concurrent KPI queries across dashboard requests to protect the pool.
 const runMetricQuery = createTaskQueue(6);
 
 const toNumber = (value) => {
@@ -38,46 +36,51 @@ const toNumber = (value) => {
 // carries an advance (see buildSalesOrderAdvanceEntriesTx in gl-posting-service).
 const ADVANCES_FROM_CUSTOMERS_GROUP_CODE = "advances_from_customers";
 
-// An approved Sales Order stays "pending" until every ordered line is fully
-// delivered. This mirrors the open-pairs definition the Sales Order screen
-// uses (loadOpenSalesOrderLines in sales-voucher-service.js): delivery is
-// tracked per line via the sales voucher's meta.sales_order_line_id, and a
-// REJECTED sales voucher never counts as delivered.
-//
-// A plain "does any linked invoice exist" check is NOT equivalent — it hides
-// partially delivered orders (invoiced in installments) the moment the first
-// invoice is raised, and treats a rejected-only invoice as fulfilment.
-//
-// Module-scoped on purpose: both loadDashboardMetrics and loadBranchBreakdown
-// build on it, and a second copy would silently drift out of sync.
-// Correlates against the alias `sol` — any query using it must alias its
-// sales-order voucher_line as `sol`.
-const DELIVERED_PAIRS_FOR_ORDER_LINE_SQL = `
-    COALESCE((
-      SELECT SUM(svl.qty)
-        FROM erp.voucher_header AS svh
-        JOIN erp.voucher_line AS svl ON svl.voucher_header_id = svh.id
-       WHERE svh.voucher_type_code = 'SALES_VOUCHER'
-         AND svh.status <> 'REJECTED'
-         AND svl.line_kind = 'SKU'
-         AND COALESCE(svl.meta->>'movement_kind', '') = 'SALE'
-         AND COALESCE(svl.meta->>'sales_order_line_id', '') ~ '^[0-9]+$'
-         AND CAST(svl.meta->>'sales_order_line_id' AS bigint) = sol.id
-    ), 0)`;
+const loadOpenOrderTotals = async (knex) => {
+  try {
+    return await runMetricQuery(() => {
+      // Aggregate deliveries once, including partial and non-rejected deliveries.
+      // Strip leading zeros so legacy numeric IDs still match order lines.
+      const linkedOrderLine = "COALESCE(NULLIF(LTRIM(svl.meta->>'sales_order_line_id', '0'), ''), '0')";
+      const deliveredByLine = knex("erp.voucher_line as svl")
+        .join("erp.voucher_header as svh", "svh.id", "svl.voucher_header_id")
+        .where({ "svh.voucher_type_code": "SALES_VOUCHER", "svl.line_kind": "SKU" })
+        .whereNot("svh.status", "REJECTED")
+        .whereRaw("svl.meta->>'movement_kind' = 'SALE'")
+        .whereRaw("svl.meta->>'sales_order_line_id' ~ '^[0-9]+$'")
+        .select(knex.raw(`${linkedOrderLine} as order_line_id`))
+        .sum("svl.qty as delivered_pairs")
+        .groupByRaw(linkedOrderLine);
 
-// Still-undelivered pairs on a sales-order line. GREATEST(...,0) stops an
-// over-delivered line from subtracting from its siblings.
-const OPEN_PAIRS_FOR_ORDER_LINE_SQL = `GREATEST(sol.qty - LEAST(sol.qty, ${DELIVERED_PAIRS_FOR_ORDER_LINE_SQL}), 0)`;
+      // Cap delivery per line and prorate the stored, discounted line amount.
+      // Group per order before totalling so each advance is counted once.
+      const remainingPairs = "sol.qty - LEAST(sol.qty, COALESCE(dl.delivered_pairs, 0))";
+      const openOrders = knex("erp.sales_order_header as soh")
+        .join("erp.voucher_header as vh", "vh.id", "soh.voucher_id")
+        .join("erp.voucher_line as sol", "sol.voucher_header_id", "vh.id")
+        .leftJoin(deliveredByLine.as("dl"), "dl.order_line_id", knex.raw("sol.id::text"))
+        .where({ "vh.status": "APPROVED", "sol.line_kind": "SKU" })
+        .groupBy("vh.id", "soh.payment_received_amount")
+        .havingRaw(`SUM(${remainingPairs}) > 0`)
+        .select("vh.branch_id", "soh.payment_received_amount")
+        .select(knex.raw(
+          `SUM(COALESCE(sol.amount * GREATEST(${remainingPairs}, 0) / NULLIF(sol.qty, 0), 0)) as open_value`,
+        ));
 
-// Money value of the undelivered part of a sales-order line.
-//
-// Prorates voucher_line.amount rather than multiplying qty x rate: order lines
-// carry a per-pair discount (meta.pair_discount), so amount = qty*rate - discount
-// and a qty*rate calculation would overstate what the customer will actually be
-// invoiced. Proration also keeps this directly comparable to Orders Booked,
-// which sums the same amount column. A fully-open line yields exactly its
-// amount; a fully-delivered line yields 0. qty = 0 lines owe nothing.
-const OPEN_LINE_VALUE_SQL = `COALESCE(COALESCE(sol.amount,0) * ${OPEN_PAIRS_FOR_ORDER_LINE_SQL} / NULLIF(sol.qty,0), 0)`;
+      return knex.from(openOrders.as("open_orders"))
+        .select("open_orders.branch_id")
+        .select(knex.raw("GROUPING(open_orders.branch_id) as is_company_total"))
+        .count("* as count")
+        .sum("open_orders.open_value as open_value")
+        .sum("open_orders.payment_received_amount as advances")
+        .groupByRaw("GROUPING SETS ((open_orders.branch_id), ())")
+        .timeout(12000, { cancel: true });
+    });
+  } catch (err) {
+    console.error("Error in DashboardMetricsService open orders:", err?.message || err);
+    return null;
+  }
+};
 
 // Entity types that represent master-data (basic info + master_data.* screens)
 // change approvals, so they can be surfaced as a named "Master Data" bucket
@@ -141,7 +144,7 @@ const safeRows = async (label, factory) => {
   }
 };
 
-const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardPeriod() }) => {
+const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardPeriod(), openOrderTotals }) => {
   const todayKey = period.today;
   const yesterdayKey = period.yesterday;
   const startOfMonthKey = period.month.from;
@@ -308,84 +311,6 @@ const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardP
 
   // --- Count KPI builders --------------------------------------------------
 
-  const ordersPending = () => {
-    const openOrders = knex("erp.sales_order_header as soh")
-      .join("erp.voucher_header as vh", "vh.id", "soh.voucher_id")
-      .join("erp.voucher_line as sol", "sol.voucher_header_id", "vh.id")
-      .where("vh.status", "APPROVED")
-      .where("sol.line_kind", "SKU")
-      .modify((qb) => applyBranchScope(req, qb, "vh.branch_id"))
-      .groupBy("vh.id")
-      .havingRaw(
-        `SUM(sol.qty - LEAST(sol.qty, ${DELIVERED_PAIRS_FOR_ORDER_LINE_SQL})) > 0`,
-      )
-      .select("vh.id");
-    return knex.from(openOrders.as("open_orders")).count("* as count").first();
-  };
-
-  // Undelivered value of the same open orders ordersPending() counts.
-  //
-  // Kept as a sibling query rather than folded into ordersPending so the
-  // existing count cannot regress. It re-runs the correlated delivered-pairs
-  // subquery; if the dashboard ever gets slow, merge the two into one query
-  // returning both count and value.
-  const openOrderValue = () => {
-    const openOrders = knex("erp.sales_order_header as soh")
-      .join("erp.voucher_header as vh", "vh.id", "soh.voucher_id")
-      .join("erp.voucher_line as sol", "sol.voucher_header_id", "vh.id")
-      .where("vh.status", "APPROVED")
-      .where("sol.line_kind", "SKU")
-      .modify((qb) => applyBranchScope(req, qb, "vh.branch_id"))
-      .groupBy("vh.id")
-      .havingRaw(
-        `SUM(sol.qty - LEAST(sol.qty, ${DELIVERED_PAIRS_FOR_ORDER_LINE_SQL})) > 0`,
-      )
-      .select("vh.id")
-      .select(
-        knex.raw(
-          `COALESCE(SUM(${OPEN_LINE_VALUE_SQL}),0) as open_value`,
-        ),
-      );
-    return knex
-      .from(openOrders.as("open_orders"))
-      .select(
-        knex.raw("COALESCE(SUM(open_orders.open_value),0) as value"),
-      )
-      .first();
-  };
-
-  // Advance money still held against orders that are not yet fully delivered.
-  // Sourced from sales_order_header.payment_received_amount (NOT the GL), because
-  // the advances_from_customers account is never debited back on delivery and so
-  // its balance is a meaningless ever-growing total. Summed per ORDER -- the
-  // advance lives on the header, so summing across lines would multiply it.
-  const advancesOnOpenOrders = () => {
-    const openOrders = knex("erp.sales_order_header as soh")
-      .join("erp.voucher_header as vh", "vh.id", "soh.voucher_id")
-      .join("erp.voucher_line as sol", "sol.voucher_header_id", "vh.id")
-      .where("vh.status", "APPROVED")
-      .where("sol.line_kind", "SKU")
-      .modify((qb) => applyBranchScope(req, qb, "vh.branch_id"))
-      .groupBy("vh.id")
-      .havingRaw(
-        `SUM(sol.qty - LEAST(sol.qty, ${DELIVERED_PAIRS_FOR_ORDER_LINE_SQL})) > 0`,
-      )
-      .select("vh.id");
-    return knex
-      .from(openOrders.as("open_orders"))
-      .join(
-        "erp.sales_order_header as soh2",
-        "soh2.voucher_id",
-        "open_orders.id",
-      )
-      .select(
-        knex.raw(
-          "COALESCE(SUM(COALESCE(soh2.payment_received_amount,0)),0) as value",
-        ),
-      )
-      .first();
-  };
-
   const dispatchesOn = (dateKey) => () =>
     knex("erp.stock_transfer_out_header as h")
       .join("erp.voucher_header as vh", "vh.id", "h.voucher_id")
@@ -529,7 +454,7 @@ const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardP
     cashBank,
     receivable,
     payable,
-    ordersPendingCount,
+    openOrders,
     dispatchesTodayCount,
     rawMatBelowMinRows,
     overdueReceivablesCount,
@@ -549,17 +474,15 @@ const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardP
     ordersBookedToday,
     ordersBookedYesterday,
     ordersBookedMonth,
-    openOrderValueTotal,
     advancesToday,
     advancesYesterday,
-    advancesOnOpenOrdersTotal,
   ] = await Promise.all([
     canSales ? safeValue("todaysSales", () => revenueBetween(todayKey, todayKey)) : Promise.resolve(null),
     canSales ? safeValue("monthlyRevenue", () => revenueBetween(startOfMonthKey, todayKey)) : Promise.resolve(null),
     canCash ? safeValue("cashBank", cashBankBalance) : Promise.resolve(null),
     canCustomerBalances ? safeValue("receivable", () => partyBalanceTotal(["CUSTOMER", "BOTH"], "RECEIVABLE")) : Promise.resolve(null),
     canSupplierBalances ? safeValue("payable", () => partyBalanceTotal(["SUPPLIER", "BOTH"], "PAYABLE")) : Promise.resolve(null),
-    canSales ? safeCount("ordersPending", ordersPending) : Promise.resolve(null),
+    canSales ? openOrderTotals ?? loadOpenOrderTotals(knex) : null,
     canInventory ? safeCount("dispatchesToday", dispatchesOn(todayKey)) : Promise.resolve(null),
     canInventory ? safeRows("rawMatBelowMin", rawMaterialsBelowMin) : Promise.resolve([]),
     canCustomerBalances ? safeCount("overdueReceivables", overdueReceivables) : Promise.resolve(null),
@@ -581,12 +504,11 @@ const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardP
     canSales ? safeValue("ordersBookedToday", () => ordersBookedBetween(todayKey, todayKey)) : Promise.resolve(null),
     canSales ? safeValue("ordersBookedYesterday", () => ordersBookedBetween(yesterdayKey, yesterdayKey)) : Promise.resolve(null),
     canSales ? safeValue("ordersBookedMonth", () => ordersBookedBetween(startOfMonthKey, todayKey)) : Promise.resolve(null),
-    canSales ? safeValue("openOrderValue", openOrderValue) : Promise.resolve(null),
     canSales ? safeValue("advancesToday", () => advancesReceivedBetween(todayKey, todayKey)) : Promise.resolve(null),
     canSales ? safeValue("advancesYesterday", () => advancesReceivedBetween(yesterdayKey, yesterdayKey)) : Promise.resolve(null),
-    canSales ? safeValue("advancesOnOpenOrders", advancesOnOpenOrders) : Promise.resolve(null),
   ]);
 
+  const companyOpenOrders = openOrders?.find((row) => Number(row.is_company_total) === 1);
   const rawMaterialsBelowMinCount = rawMatBelowMinRows?.length ?? null;
 
   // Bucket pending VOUCHER approvals into the six requested categories by
@@ -655,7 +577,7 @@ const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardP
       receivable,
       payable,
       overdueReturnables: overdueReturnablesCount,
-      ordersPending: ordersPendingCount,
+      ordersPending: companyOpenOrders ? toNumber(companyOpenOrders.count) : null,
       productionProgressPct: null, // no plan target/completion tracking
       dispatchesToday: dispatchesTodayCount,
       criticalAlerts,
@@ -671,10 +593,10 @@ const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardP
       ordersBookedToday,
       ordersBookedYesterday,
       ordersBookedMonth,
-      openOrderValue: openOrderValueTotal,
+      openOrderValue: companyOpenOrders ? toNumber(companyOpenOrders.open_value) : null,
       advancesToday,
       advancesYesterday,
-      advancesOnOpenOrders: advancesOnOpenOrdersTotal,
+      advancesOnOpenOrders: companyOpenOrders ? toNumber(companyOpenOrders.advances) : null,
     },
     alerts: {
       overdueReceivables: overdueReceivablesCount,
@@ -694,7 +616,7 @@ const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardP
 
 // Per-branch performance breakdown for the admin dashboard. Consolidated totals
 // live in the KPI cards; this table shows how each branch contributes.
-const loadBranchBreakdown = async ({ knex, period = resolveDashboardPeriod() }) => {
+const loadBranchBreakdown = async ({ knex, period = resolveDashboardPeriod(), openOrderTotals = loadOpenOrderTotals(knex) }) => {
   const todayKey = period.today;
   const yesterdayKey = period.yesterday;
   const startOfMonthKey = period.month.from;
@@ -797,31 +719,7 @@ const loadBranchBreakdown = async ({ knex, period = resolveDashboardPeriod() }) 
             [startOfMonthKey],
           ),
         ),
-      // Pending (undelivered) order value per branch. Mirrors the openOrderValue
-      // KPI; branch_id is carried out of the per-order grouping so the outer
-      // query can total it per branch.
-      knex
-        .from(
-          knex("erp.sales_order_header as soh")
-            .join("erp.voucher_header as vh", "vh.id", "soh.voucher_id")
-            .join("erp.voucher_line as sol", "sol.voucher_header_id", "vh.id")
-            .where("vh.status", "APPROVED")
-            .andWhere("sol.line_kind", "SKU")
-            .groupBy("vh.id", "vh.branch_id")
-            .havingRaw(
-              `SUM(sol.qty - LEAST(sol.qty, ${DELIVERED_PAIRS_FOR_ORDER_LINE_SQL})) > 0`,
-            )
-            .select("vh.branch_id")
-            .select(
-              knex.raw(
-                `COALESCE(SUM(${OPEN_LINE_VALUE_SQL}),0) as open_value`,
-              ),
-            )
-            .as("oo"),
-        )
-        .groupBy("oo.branch_id")
-        .select("oo.branch_id")
-        .select(knex.raw("COALESCE(SUM(oo.open_value),0) as open_value")),
+      openOrderTotals,
       // Receivable per branch: net each customer within the branch, keep only
       // those owing us (positive), so it aligns with the positive AR KPI.
       knex
@@ -856,6 +754,8 @@ const loadBranchBreakdown = async ({ knex, period = resolveDashboardPeriod() }) 
         .select("sb.branch_id")
         .select(knex.raw("COALESCE(SUM(CASE WHEN sb.bal > 0 THEN sb.bal ELSE 0 END),0) as bal")),
     ]);
+
+    if (!pendingOrderValueRows) return { rows: [], totals: null, unavailable: true };
 
     const byBranch = new Map();
     for (const b of branches) {
@@ -895,7 +795,9 @@ const loadBranchBreakdown = async ({ knex, period = resolveDashboardPeriod() }) 
       row.ordersBookedYesterday = toNumber(r.yesterday);
       row.ordersBookedMonth = toNumber(r.month);
     }
-    for (const r of pendingOrderValueRows) ensure(r.branch_id).pendingOrderValue = toNumber(r.open_value);
+    for (const r of pendingOrderValueRows) {
+      if (Number(r.is_company_total) === 0) ensure(r.branch_id).pendingOrderValue = toNumber(r.open_value);
+    }
     for (const r of arRows) ensure(r.branch_id).receivable = toNumber(r.bal);
     for (const r of apRows) ensure(r.branch_id).payable = toNumber(r.bal);
 
@@ -924,7 +826,15 @@ const loadBranchBreakdown = async ({ knex, period = resolveDashboardPeriod() }) 
   }
 };
 
-module.exports = {
-  loadDashboardMetrics,
-  loadBranchBreakdown,
+const loadAdminDashboardOverview = async ({ knex, req, can, period = resolveDashboardPeriod(), includeBranchBreakdown }) => {
+  const openOrderTotals = includeBranchBreakdown || getCan(can, "REPORT", "sales_report")
+    ? loadOpenOrderTotals(knex)
+    : null;
+  const [metrics, branchBreakdown] = await Promise.all([
+    loadDashboardMetrics({ knex, req, can, period, openOrderTotals }),
+    includeBranchBreakdown ? loadBranchBreakdown({ knex, period, openOrderTotals }) : null,
+  ]);
+  return { metrics, branchBreakdown };
 };
+
+module.exports = { loadAdminDashboardOverview, loadDashboardMetrics, loadBranchBreakdown };
