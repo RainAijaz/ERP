@@ -2371,12 +2371,21 @@ const applyBranchScope = (query, column, filters) => {
   return query;
 };
 
-const getProfitLossSalesComponents = async (filters) => {
-  let lineQuery = knex("erp.voucher_line as vl")
+const readProfitLossRows = (query, { db, bucketFormat }, dateColumn) => {
+  if (!bucketFormat) return query.first().then((row) => [row]);
+  return query
+    .select(db.raw("to_char(??, ?) as bucket", [dateColumn, bucketFormat]))
+    .groupBy("bucket")
+    .timeout(12000, { cancel: true });
+};
+
+const getProfitLossSalesByPeriod = async (filters, period) => {
+  const { db } = period;
+  let lineQuery = db("erp.voucher_line as vl")
     .join("erp.voucher_header as vh", "vh.id", "vl.voucher_header_id")
     .join("erp.sales_line as sl", "sl.voucher_line_id", "vl.id")
     .select(
-      knex.raw(
+      db.raw(
         `COALESCE(SUM(
           CASE WHEN COALESCE(sl.sale_qty, 0) > 0
             THEN COALESCE(sl.total_amount, 0) + COALESCE(sl.total_discount, 0)
@@ -2384,7 +2393,7 @@ const getProfitLossSalesComponents = async (filters) => {
           END
         ), 0) as gross_sales`,
       ),
-      knex.raw(
+      db.raw(
         `COALESCE(SUM(
           CASE WHEN COALESCE(sl.return_qty, 0) > 0
             THEN COALESCE(sl.total_amount, 0)
@@ -2392,7 +2401,7 @@ const getProfitLossSalesComponents = async (filters) => {
           END
         ), 0) as sales_returns`,
       ),
-      knex.raw(
+      db.raw(
         `COALESCE(SUM(
           CASE WHEN COALESCE(sl.sale_qty, 0) > 0
             THEN COALESCE(sl.total_discount, 0)
@@ -2409,10 +2418,10 @@ const getProfitLossSalesComponents = async (filters) => {
   lineQuery = buildDateFilter(lineQuery, "vh.voucher_date", filters.from, filters.to);
   lineQuery = applyBranchScope(lineQuery, "vh.branch_id", filters);
 
-  let extraDiscountQuery = knex("erp.sales_header as sh")
+  let extraDiscountQuery = db("erp.sales_header as sh")
     .join("erp.voucher_header as vh", "vh.id", "sh.voucher_id")
     .select(
-      knex.raw("COALESCE(SUM(COALESCE(sh.extra_discount, 0)), 0) as extra_discount"),
+      db.raw("COALESCE(SUM(COALESCE(sh.extra_discount, 0)), 0) as extra_discount"),
     )
     .where({
       "vh.voucher_type_code": "SALES_VOUCHER",
@@ -2438,18 +2447,18 @@ const getProfitLossSalesComponents = async (filters) => {
   // the whole order-level discount. "First" is the lowest approved voucher id
   // for the order, which is stable to re-run unlike posting's "no other
   // approved voucher exists yet" test.
-  const firstVoucherPerOrder = knex("erp.sales_header as sh")
+  const firstVoucherPerOrder = db("erp.sales_header as sh")
     .join("erp.voucher_header as vh", "vh.id", "sh.voucher_id")
     .whereNotNull("sh.linked_sales_order_id")
     .andWhere("vh.status", "APPROVED")
     .groupBy("sh.linked_sales_order_id")
     .select(
       "sh.linked_sales_order_id as sales_order_id",
-      knex.raw("MIN(vh.id) as first_voucher_id"),
+      db.raw("MIN(vh.id) as first_voucher_id"),
     )
     .as("first_voucher");
 
-  let orderDiscountQuery = knex
+  let orderDiscountQuery = db
     .from(firstVoucherPerOrder)
     .join("erp.voucher_header as vh", "vh.id", "first_voucher.first_voucher_id")
     .join(
@@ -2458,7 +2467,7 @@ const getProfitLossSalesComponents = async (filters) => {
       "first_voucher.sales_order_id",
     )
     .select(
-      knex.raw(
+      db.raw(
         "COALESCE(SUM(COALESCE(soh.extra_discount, 0)), 0) as order_extra_discount",
       ),
     );
@@ -2474,25 +2483,28 @@ const getProfitLossSalesComponents = async (filters) => {
     filters,
   );
 
-  const [lineRow, extraDiscountRow, orderDiscountRow] = await Promise.all([
-    lineQuery.first(),
-    extraDiscountQuery.first(),
-    orderDiscountQuery.first(),
-  ]);
-
-  const grossSales = roundMoney(lineRow?.gross_sales || 0);
-  const salesReturns = roundMoney(lineRow?.sales_returns || 0);
-  const discounts = roundMoney(
-    Number(lineRow?.line_discounts || 0) +
-      Number(extraDiscountRow?.extra_discount || 0) +
-      Number(orderDiscountRow?.order_extra_discount || 0),
+  const [lines, extraDiscounts, orderDiscounts] = await Promise.all(
+    [lineQuery, extraDiscountQuery, orderDiscountQuery].map((query) =>
+      readProfitLossRows(query, period, "vh.voucher_date"),
+    ),
   );
 
-  return {
-    grossSales,
-    salesReturns,
-    discounts,
-  };
+  const byPeriod = new Map();
+  for (const row of [...lines, ...extraDiscounts, ...orderDiscounts]) {
+    byPeriod.set(row.bucket, { ...byPeriod.get(row.bucket), ...row });
+  }
+  for (const [bucket, row] of byPeriod) {
+    byPeriod.set(bucket, {
+      grossSales: roundMoney(row.gross_sales),
+      salesReturns: roundMoney(row.sales_returns),
+      discounts: roundMoney(
+        Number(row.line_discounts || 0) +
+          Number(row.extra_discount || 0) +
+          Number(row.order_extra_discount || 0),
+      ),
+    });
+  }
+  return byPeriod;
 };
 
 // Value of stock owned as at a date. Deliberately spans every stock_state, not
@@ -2537,80 +2549,80 @@ const getProfitLossPurchases = async (filters) => {
 // count correction that finds stock -- net against it automatically.
 // Scoped on vh.voucher_date rather than sl.txn_date so cost lands in exactly
 // the same period as the revenue it is matched against.
-const getProfitLossLedgerCost = async ({ filters, voucherTypeCodes }) => {
-  const normalizedVoucherCodes = (voucherTypeCodes || [])
-    .map((code) => String(code || "").trim().toUpperCase())
-    .filter(Boolean);
-  if (!normalizedVoucherCodes.length) return 0;
-
-  let query = knex("erp.stock_ledger as sl")
+const buildProfitLossLedgerQuery = (db, filters, voucherTypeCodes) => {
+  const query = db("erp.stock_ledger as sl")
     .join("erp.voucher_header as vh", "vh.id", "sl.voucher_header_id")
-    .select(knex.raw("COALESCE(SUM(COALESCE(sl.value, 0)), 0) as total"))
     .where("vh.status", "APPROVED")
     .whereIn("sl.category", PL_INVENTORY_CATEGORIES)
-    .whereIn("vh.voucher_type_code", normalizedVoucherCodes);
+    .whereIn("vh.voucher_type_code", voucherTypeCodes);
 
-  query = buildDateFilter(query, "vh.voucher_date", filters.from, filters.to);
-  query = applyBranchScope(query, "sl.branch_id", filters);
-
-  const row = await query.first();
-  return roundMoney(-Number(row?.total || 0));
+  buildDateFilter(query, "vh.voucher_date", filters.from, filters.to);
+  return applyBranchScope(query, "sl.branch_id", filters);
 };
 
-const getGlMovementTotals = async ({
-  filters,
-  accountType = null,
-  includeGroupCodes = [],
-  excludeGroupCodes = [],
-}) => {
-  let query = knex("erp.gl_entry as ge")
+const getProfitLossLedgerRows = (filters, period) => {
+  const { db } = period;
+  const query = buildProfitLossLedgerQuery(db, filters, [
+    ...PL_COGS_VOUCHER_CODES,
+    ...PL_INVENTORY_ADJUSTMENT_VOUCHER_CODES,
+  ]);
+  for (const [field, codes] of [
+    ["cogs", PL_COGS_VOUCHER_CODES],
+    ["inventory_adjustments", PL_INVENTORY_ADJUSTMENT_VOUCHER_CODES],
+  ]) {
+    query.select(db.raw(
+      "COALESCE(-SUM(sl.value) FILTER (WHERE vh.voucher_type_code = ANY(?::text[])), 0) AS ??",
+      [codes, field],
+    ));
+  }
+  return readProfitLossRows(query, period, "vh.voucher_date");
+};
+
+const getProfitLossGlRows = (filters, period) => {
+  const { db } = period;
+  const query = db("erp.gl_entry as ge")
     .leftJoin("erp.accounts as a", "a.id", "ge.account_id")
     .leftJoin("erp.account_groups as ag", "ag.id", "a.subgroup_id")
     .leftJoin("erp.gl_batch as gb", "gb.id", "ge.batch_id")
     .leftJoin("erp.voucher_header as vh", "vh.id", "gb.source_voucher_id")
-    .select(
-      knex.raw("COALESCE(SUM(COALESCE(ge.dr, 0)), 0) as total_debit"),
-      knex.raw("COALESCE(SUM(COALESCE(ge.cr, 0)), 0) as total_credit"),
-    );
-
-  query = buildDateFilter(query, "ge.entry_date", filters.from, filters.to);
-  query = applyBranchScope(query, "ge.branch_id", filters);
-
-  if (accountType) {
-    query = query.where("ag.account_type", String(accountType || "").toUpperCase());
-  }
-
-  // A gl_entry with no source voucher is a manual entry and always counts;
-  // one that came from a voucher only counts once that voucher is approved.
-  query = query.where(function whereApprovedOrManual() {
-    this.whereNull("vh.id").orWhere("vh.status", "APPROVED");
-  });
-
-  const normalizedIncludeCodes = (includeGroupCodes || [])
-    .map((code) => String(code || "").trim().toLowerCase())
-    .filter(Boolean);
-  if (normalizedIncludeCodes.length) {
-    query = query.whereIn("ag.code", normalizedIncludeCodes);
-  }
-
-  const normalizedExcludeCodes = (excludeGroupCodes || [])
-    .map((code) => String(code || "").trim().toLowerCase())
-    .filter(Boolean);
-  if (normalizedExcludeCodes.length) {
-    query = query.where(function whereNotExcludedGroups() {
-      this.whereNull("ag.code").orWhereNotIn("ag.code", normalizedExcludeCodes);
+    .where((qb) => {
+      qb.where("ag.account_type", "EXPENSE").orWhere((otherIncome) => {
+        otherIncome.where("ag.account_type", "REVENUE").where((groups) => {
+          groups.whereNull("ag.code").orWhereNotIn("ag.code", PL_EXCLUDED_OTHER_INCOME_GROUP_CODES);
+        });
+      });
+    })
+    .where((qb) => {
+      qb.whereNull("vh.id").orWhere("vh.status", "APPROVED");
     });
-  }
 
-  const row = await query.first();
-  const totalDebit = roundMoney(row?.total_debit || 0);
-  const totalCredit = roundMoney(row?.total_credit || 0);
-  return {
-    totalDebit,
-    totalCredit,
-    expenseNet: roundMoney(totalDebit - totalCredit),
-    revenueNet: roundMoney(totalCredit - totalDebit),
-  };
+  buildDateFilter(query, "ge.entry_date", filters.from, filters.to);
+  applyBranchScope(query, "ge.branch_id", filters);
+
+  // This query has already removed sales revenue and discounts. Those amounts
+  // come from approved sales vouchers, including their order-level discounts.
+  for (const [field, type, codes] of [
+    ["expense", "EXPENSE", null],
+    ["other_expense", "EXPENSE", PL_OTHER_EXPENSE_GROUP_CODES],
+    ["finance", "EXPENSE", PL_FINANCE_COST_GROUP_CODES],
+    ["income", "REVENUE", null],
+  ]) {
+    const groupFilter = codes ? " AND ag.code = ANY(?::text[])" : "";
+    const bindings = codes ? [type, codes] : [type];
+    for (const column of ["dr", "cr"]) {
+      query.select(db.raw(
+        `COALESCE(SUM(??) FILTER (WHERE ag.account_type = ?${groupFilter}), 0) AS ??`,
+        [`ge.${column}`, ...bindings, `${field}_${column}`],
+      ));
+    }
+  }
+  return readProfitLossRows(query, period, "ge.entry_date");
+};
+
+const getProfitLossGlNet = (row, field, creditNormal = false) => {
+  const debit = roundMoney(row[`${field}_dr`]);
+  const credit = roundMoney(row[`${field}_cr`]);
+  return roundMoney(creditNormal ? credit - debit : debit - credit);
 };
 
 const buildProfitLossRows = (components) => {
@@ -2643,103 +2655,63 @@ const buildProfitLossRows = (components) => {
   ];
 };
 
-const getProfitAndLoss = async (filters) => {
-  const [
-    sales,
-    openingInventory,
-    purchases,
-    closingInventory,
-    cogs,
-    inventoryAdjustments,
-    totalExpense,
-    otherExpense,
-    financeExpense,
-    otherIncomeRevenue,
-  ] = await Promise.all([
-    getProfitLossSalesComponents(filters),
-    getProfitLossInventoryValue({
-      filters,
-      dateOperator: "<",
-      dateValue: filters.from,
-    }),
-    getProfitLossPurchases(filters),
-    getProfitLossInventoryValue({
-      filters,
-      dateOperator: "<=",
-      dateValue: filters.to,
-    }),
-    getProfitLossLedgerCost({
-      filters,
-      voucherTypeCodes: PL_COGS_VOUCHER_CODES,
-    }),
-    getProfitLossLedgerCost({
-      filters,
-      voucherTypeCodes: PL_INVENTORY_ADJUSTMENT_VOUCHER_CODES,
-    }),
-    getGlMovementTotals({ filters, accountType: "EXPENSE" }),
-    getGlMovementTotals({
-      filters,
-      accountType: "EXPENSE",
-      includeGroupCodes: PL_OTHER_EXPENSE_GROUP_CODES,
-    }),
-    getGlMovementTotals({
-      filters,
-      accountType: "EXPENSE",
-      includeGroupCodes: PL_FINANCE_COST_GROUP_CODES,
-    }),
-    getGlMovementTotals({
-      filters,
-      accountType: "REVENUE",
-      excludeGroupCodes: PL_EXCLUDED_OTHER_INCOME_GROUP_CODES,
-    }),
-  ]);
-
-  const netSales = roundMoney(
-    Number(sales.grossSales || 0) -
-      Number(sales.salesReturns || 0) -
-      Number(sales.discounts || 0),
-  );
-  const grossProfit = roundMoney(Number(netSales || 0) - Number(cogs || 0));
-  const otherExpenses = roundMoney(otherExpense.expenseNet || 0);
-  const financeCost = roundMoney(financeExpense.expenseNet || 0);
-  // No direct-cost term any more: production labour and consumption are already
-  // capitalised into the stock value that COGS is measured at, so adding a GL
-  // production figure on top would charge them twice.
-  const operatingExpenses = roundMoney(
-    Number(totalExpense.expenseNet || 0) -
-      Number(otherExpenses || 0) -
-      Number(financeCost || 0),
-  );
-  const operatingProfit = roundMoney(
-    Number(grossProfit || 0) - Number(operatingExpenses || 0),
-  );
-  const otherIncome = roundMoney(otherIncomeRevenue.revenueNet || 0);
+const calculateProfitLossPeriod = (sales = {}, ledger = {}, gl = {}) => {
+  const { grossSales = 0, salesReturns = 0, discounts = 0 } = sales;
+  const netSales = roundMoney(grossSales - salesReturns - discounts);
+  const cogs = roundMoney(ledger.cogs);
+  const inventoryAdjustments = roundMoney(ledger.inventory_adjustments);
+  const grossProfit = roundMoney(netSales - cogs);
+  const otherExpenses = getProfitLossGlNet(gl, "other_expense");
+  const financeCost = getProfitLossGlNet(gl, "finance");
+  // Production labour and consumption are already included in the stock cost.
+  const operatingExpenses = roundMoney(getProfitLossGlNet(gl, "expense") - otherExpenses - financeCost);
+  const operatingProfit = roundMoney(grossProfit - operatingExpenses);
+  const otherIncome = getProfitLossGlNet(gl, "income", true);
   const netProfitBeforeTax = roundMoney(
-    Number(operatingProfit || 0) +
-      Number(otherIncome || 0) -
-      Number(inventoryAdjustments || 0) -
-      Number(otherExpenses || 0) -
-      Number(financeCost || 0),
+    operatingProfit + otherIncome - inventoryAdjustments - otherExpenses - financeCost,
   );
 
-  const components = {
-    grossSales: roundMoney(sales.grossSales || 0),
-    salesReturns: roundMoney(sales.salesReturns || 0),
-    discounts: roundMoney(sales.discounts || 0),
+  return {
+    grossSales,
+    salesReturns,
+    discounts,
     netSales,
-    openingInventory: roundMoney(openingInventory || 0),
-    purchases: roundMoney(purchases || 0),
-    closingInventory: roundMoney(closingInventory || 0),
-    cogs: roundMoney(cogs || 0),
+    cogs,
     grossProfit,
     operatingExpenses,
     operatingProfit,
     otherIncome,
-    inventoryAdjustments: roundMoney(inventoryAdjustments || 0),
+    inventoryAdjustments,
     otherExpenses,
     financeCost,
     netProfitBeforeTax,
   };
+};
+
+const getProfitLossPeriods = async (filters, { db = knex, bucketFormat } = {}) => {
+  const period = { db, bucketFormat };
+  const [sales, ledgerRows, glRows] = await Promise.all([
+    getProfitLossSalesByPeriod(filters, period),
+    getProfitLossLedgerRows(filters, period),
+    getProfitLossGlRows(filters, period),
+  ]);
+  const ledger = new Map(ledgerRows.map((row) => [row.bucket, row]));
+  const gl = new Map(glRows.map((row) => [row.bucket, row]));
+  const periods = new Set([...sales.keys(), ...ledger.keys(), ...gl.keys()]);
+  return new Map(Array.from(periods, (key) => [
+    key,
+    calculateProfitLossPeriod(sales.get(key), ledger.get(key), gl.get(key)),
+  ]));
+};
+
+const getProfitAndLoss = async (filters) => {
+  const [periods, openingInventory, purchases, closingInventory] = await Promise.all([
+    getProfitLossPeriods(filters),
+    getProfitLossInventoryValue({ filters, dateOperator: "<", dateValue: filters.from }),
+    getProfitLossPurchases(filters),
+    getProfitLossInventoryValue({ filters, dateOperator: "<=", dateValue: filters.to }),
+  ]);
+  const components = { ...periods.get(undefined), openingInventory, purchases, closingInventory };
 
   return {
     rows: buildProfitLossRows(components),
@@ -3171,6 +3143,7 @@ const getFinancialReport = async (
 };
 
 module.exports = {
+  getProfitLossPeriods,
   getCommonFilters,
   getFinancialReport,
   localizedNameSelect,

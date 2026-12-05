@@ -13,6 +13,7 @@ const { HttpError } = require("../../middleware/errors/http-error");
 const { createTaskQueue } = require("../../utils/task-queue");
 const { resolveDashboardPeriod } = require("./dashboard-period-service");
 const { buildLowStockMaterialsQuery } = require("./dashboard-inventory-service");
+const { getProfitLossPeriods } = require("../financial/report-service");
 const runChartQuery = createTaskQueue(4);
 
 const toNumber = (value) => {
@@ -195,6 +196,20 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
       };
     });
 
+  const profitTrend = () =>
+    safe("profitTrend", { labels: bucketKeys, grossProfit: [], netProfitBeforeTax: [] }, async () => {
+      const periods = await getProfitLossPeriods({ from: fromKey, to: toKey }, {
+        db: knex,
+        bucketFormat: pgFmt,
+      });
+      return {
+        labels: bucketKeys,
+        grossProfit: bucketKeys.map((key) => periods.get(key)?.grossProfit ?? 0),
+        netProfitBeforeTax: bucketKeys.map((key) => periods.get(key)?.netProfitBeforeTax ?? 0),
+        hasData: periods.size > 0,
+      };
+    });
+
   // ---- 3) Production by Stage (horizontal bar) ----------------------------
   const productionByStage = () =>
     safe("productionByStage", { labels: [], labels_ur: [], values: [] }, async () => {
@@ -340,6 +355,7 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
     salesTrendData,
     salesVsPurchaseData,
     revenueVsExpensesData,
+    profitTrendData,
     productionByStageData,
     inventoryStatusData,
     topProductsData,
@@ -348,6 +364,7 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
     canSales ? salesTrend() : Promise.resolve(null),
     canSales || canPurchase ? salesVsPurchase() : Promise.resolve(null),
     canFinancial ? revenueVsExpenses() : Promise.resolve(null),
+    canRevenue ? profitTrend() : Promise.resolve(null),
     canProduction ? productionByStage() : Promise.resolve(null),
     canInventory ? inventoryStatus() : Promise.resolve(null),
     canSales ? topProducts() : Promise.resolve(null),
@@ -360,6 +377,7 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
       salesTrend: salesTrendData,
       salesVsPurchase: salesVsPurchaseData,
       revenueVsExpenses: revenueVsExpensesData,
+      profitTrend: profitTrendData,
       productionByStage: productionByStageData,
       inventoryStatus: inventoryStatusData,
       topProducts: topProductsData,

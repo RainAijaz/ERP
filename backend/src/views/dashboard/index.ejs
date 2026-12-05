@@ -153,6 +153,9 @@
       linkLabel: canPurchase ? t(canProfitAndLoss ? "profit_and_loss" : "expense_trends") : null,
       purchaseHref: canPurchase ? "/reports/purchases" : null,
       href: canProfitAndLoss ? "/reports/financial/profit_and_loss" : "/reports/financial/expense_trends" },
+    { id: "profitTrend", show: canProfitAndLoss, title: t("dashboard_profit_trend"),
+      note: t("dashboard_profit_trend_note"), linkLabel: t("profit_and_loss"),
+      href: "/reports/financial/profit_and_loss", reportParams: { filter_branch_id: "0", load_report: "1" } },
     { id: "topProducts",          show: canSales,                                  title: t("top_selling_products"), href: "/reports/sales/sales-report",
       controls: [
         { type: "grouping", label: t("dashboard_product_grouping"), options: [{ key: "sku", label: t("sku") }, { key: "article", label: t("article") }] },
@@ -175,6 +178,8 @@
     revenue: t("revenue"),
     expense: t("expense"),
     stockPurchases: t("dashboard_net_stock_purchases"),
+    grossProfit: t("pl_gross_profit"),
+    netProfitBeforeTax: t("pl_net_profit_before_tax"),
     sales: t("sales"),
     salesLabel: t("sales"),
     purchaseLabel: t("purchase"),
@@ -464,7 +469,8 @@
       <div class="grid gap-4 p-4 sm:p-5 lg:grid-cols-2">
         <% chartDefs.forEach((c) => {
           const periodQuery = `?from_date=${dashboardPeriod.month.from}&to_date=${dashboardPeriod.month.to}`;
-          const chartHref = c.snapshot ? c.href : `${c.href}${periodQuery}`;
+          const reportQuery = c.reportParams ? `&${new URLSearchParams(c.reportParams)}` : "";
+          const chartHref = c.snapshot ? c.href : `${c.href}${periodQuery}${reportQuery}`;
         %>
           <article class="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
             <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -793,6 +799,23 @@
             { label: I18N.stockPurchases, data: d.stockPurchases || [], borderColor: PALETTE.amber, backgroundColor: "transparent", borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0.3 },
           ].filter((series) => series.data.length) },
           options: commonOpts(id, { plugins: { legend: { display: true, position: "bottom", labels: { boxWidth: 12, font: chartFont, color: tickColor } } }, scales: { x: catAxis, y: linearAxis } }),
+        });
+        setState(id, null);
+      },
+      profitTrend(Chart, id, d) {
+        if (!d) return setState(id, I18N.noAccess);
+        destroy(id);
+        charts[id] = new Chart(canvasFor(id).getContext("2d"), {
+          type: "bar",
+          data: { labels: d.labels.map(fmtBucket), datasets: [
+            { label: I18N.grossProfit, data: d.grossProfit, backgroundColor: PALETTE.blue },
+            { label: I18N.netProfitBeforeTax, data: d.netProfitBeforeTax,
+              backgroundColor: (context) => context.raw < 0 ? PALETTE.rose : PALETTE.emerald },
+          ] },
+          options: commonOpts(id, {
+            plugins: { legend: { display: true, position: "bottom", labels: { boxWidth: 12, font: chartFont, color: tickColor } } },
+            scales: { x: catAxis, y: linearAxis },
+          }),
         });
         setState(id, null);
       },
