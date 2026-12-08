@@ -4,6 +4,8 @@ const knex = require("../../db/knex");
 const { normalizeReportArticleFilters, loadReportArticleOptions, applyReportArticleFilters } = require("./report-article-filter-service");
 const { withLatestPhysicalCounts } = require("./physical-count-report-service");
 const { toLocalDateOnly } = require("../../utils/date-only");
+const { localizedNarrativeSql } = require("../../utils/localized-name");
+const { localizePurchaseNote, localizeReportUnit } = require("../../utils/report-localization");
 const { normalizeConversionFactor } = require("../../utils/uom-conversion");
 const { toBoolean } = require("../../utils/report-filter-types");
 const {
@@ -5092,9 +5094,10 @@ const STOCK_LEDGER_VOUCHER_TYPE_LABELS = Object.freeze({
 // as-is, { key } is a translation key the view resolves, and
 // { labelKey, labelFallback, text } is a translated label in front of DB text
 // (never call t() on a DB-stored label).
-const buildStockLedgerDetailSegments = (row) => {
-  if (Number(row?.movement_qty) === 0 && Math.abs(Number(row?.value || 0)) > 0)
+const buildStockLedgerDetailSegments = (row, locale) => {
+  if (Number(row?.movement_qty) === 0 && Math.abs(Number(row?.value || 0)) > 0) {
     return [{ key: "stock_value_adjustment" }];
+  }
   const segments = [];
   const seen = new Set();
 
@@ -5174,10 +5177,10 @@ const buildStockLedgerDetailSegments = (row) => {
 
   pushText(row?.stock_count_notes);
   pushText(row?.transfer_receive_notes);
-  pushText(row?.purchase_invoice_notes);
-  pushText(row?.purchase_return_notes);
+  pushText(localizePurchaseNote(row?.purchase_invoice_notes, locale));
+  pushText(localizePurchaseNote(row?.purchase_return_notes, locale));
 
-  pushText(row?.voucher_remarks);
+  pushText(localizePurchaseNote(row?.voucher_remarks, locale));
 
   return segments;
 };
@@ -5251,6 +5254,11 @@ const loadStockLedgerRows = async ({
   const openingValue = toAmount(openingRow?.opening_value, 2);
 
   const detailColumnSupport = await loadStockLedgerDetailColumnSupport();
+
+  const voucherRemarksSql = localizedNarrativeSql({
+    locale: filters.locale,
+    hasRemarksUr: detailColumnSupport.remarksUr,
+  });
 
   let txnQuery = knex("erp.stock_ledger as sl")
     .join("erp.voucher_header as vh", "vh.id", "sl.voucher_header_id")
@@ -5335,7 +5343,8 @@ const loadStockLedgerRows = async ({
       "sch.notes as stock_count_notes",
       "alrc.name as loss_reason",
       "gih.notes as transfer_receive_notes",
-      "pih.notes as purchase_invoice_notes",
+      knex.raw(`CASE WHEN NULLIF(BTRIM(pih.notes), '') = NULLIF(BTRIM(vh.remarks), '')
+        THEN ${voucherRemarksSql} ELSE pih.notes END as purchase_invoice_notes`),
       "prh.reason as purchase_return_reason",
       "rgr.name as returnable_reason",
       localizedTextSelect(
@@ -5360,18 +5369,13 @@ const loadStockLedgerRows = async ({
       ),
       localizedNameSelect("rgpp", "returnable_party_name", filters.locale),
     )
-    .select(
-      detailColumnSupport.remarksUr && filters.locale === "ur"
-        ? knex.raw(
-            "COALESCE(NULLIF(vh.remarks_ur, ''), vh.remarks) as voucher_remarks",
-          )
-        : "vh.remarks as voucher_remarks",
-    )
+    .select(knex.raw(`${voucherRemarksSql} as voucher_remarks`))
     .select(knex.raw(`${qtyColumnSql} as movement_qty`))
     .whereBetween("sl.txn_date", [filters.from, filters.to]);
 
   if (detailColumnSupport.purchaseReturnNotes) {
-    txnQuery = txnQuery.select("prh.notes as purchase_return_notes");
+    txnQuery = txnQuery.select(knex.raw(`CASE WHEN NULLIF(BTRIM(prh.notes), '') = NULLIF(BTRIM(vh.remarks), '')
+      THEN ${voucherRemarksSql} ELSE prh.notes END as purchase_return_notes`));
   }
 
   // A DCV can complete several departments in one voucher, each worked by a
@@ -5531,11 +5535,10 @@ const loadStockLedgerRows = async ({
       skuCode: String(row?.sku_code || "").trim(),
       colorName: String(row?.color_name || "").trim(),
       sizeName: String(row?.size_name || "").trim(),
-      detailSegments: buildStockLedgerDetailSegments(row),
-      unitLabel:
-        String(selectedUnitLabel || "").trim() ||
-        String(row?.unit_code || row?.unit_name || "").trim() ||
-        "-",
+      detailSegments: buildStockLedgerDetailSegments(row, filters.locale),
+      unitLabel: (selectedUnitLabel
+        ? localizeReportUnit(selectedUnitLabel, null, filters.locale)
+        : localizeReportUnit(row?.unit_code, row?.unit_name, filters.locale)) || "-",
       stockStatus:
         filters.stockType === STOCK_TYPES.finished
           ? row?.is_packed

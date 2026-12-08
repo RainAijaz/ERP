@@ -8,7 +8,7 @@ const { toLocalDateOnlyOrRaw } = require("../../utils/date-only");
 const {
   resolveVoucherApprovalRequiredTx,
 } = require("../../utils/voucher-approval-policy");
-const { translateUrduWithFallback } = require("../../utils/translate");
+const { translateVoucherTextToUrdu } = require("../../utils/voucher-urdu-text");
 const {
   syncVoucherGlPostingTx,
   POSTABLE_PARTY_TYPES,
@@ -60,7 +60,6 @@ const maybeNotifyPayeesPostCommit = ({ result, notifyPayees, notifyPayeeKinds })
   }).catch((e) => console.error("[WhatsApp] payment notify error:", e?.message || e));
 };
 const AUTO_BANK_SETTLEMENT_PREFIX = "[AUTO_BANK_SETTLEMENT]";
-const URDU_REGEX = /[\u0600-\u06FF]/;
 
 let hasVoucherHeaderRemarksUrColumnPromise = null;
 let hasVoucherHeaderLinkedSoIdColumnPromise = null;
@@ -101,7 +100,6 @@ const translateTextToUrduSafe = async ({
   text,
   max,
   cache,
-  logger = console,
   skipAutoSettlementPrefix = false,
 }) => {
   const source = normalizeText(text, max);
@@ -112,27 +110,13 @@ const translateTextToUrduSafe = async ({
   ) {
     return source;
   }
-  if (URDU_REGEX.test(source)) {
-    return source;
-  }
   if (cache.has(source)) {
     return cache.get(source);
   }
 
-  try {
-    const translated = await translateUrduWithFallback({
-      text: source,
-      mode: "translate",
-      logger,
-    });
-    const resolved = normalizeText(translated?.translated, max) || source;
-    cache.set(source, resolved);
-    return resolved;
-  } catch (err) {
-    console.error("Error in FinancialVoucherTranslationService:", err);
-    cache.set(source, source);
-    return source;
-  }
+  const translated = await translateVoucherTextToUrdu(source, max);
+  cache.set(source, translated);
+  return translated;
 };
 
 const prepareUrduVoucherText = async ({ remarks, lines = [] }) => {
@@ -141,7 +125,6 @@ const prepareUrduVoucherText = async ({ remarks, lines = [] }) => {
     text: remarks,
     max: 1000,
     cache: translationCache,
-    logger: console,
     skipAutoSettlementPrefix: true,
   });
 
@@ -156,9 +139,8 @@ const prepareUrduVoucherText = async ({ remarks, lines = [] }) => {
       text: source,
       max: 500,
       cache: translationCache,
-      logger: console,
     });
-    descriptionBySource.set(source, translated || source);
+    descriptionBySource.set(source, translated);
   }
 
   return {
@@ -174,7 +156,7 @@ const applyUrduDescriptionsToValidatedLines = (
   return (validatedLines || []).map((line) => {
     const source = normalizeText(line?.meta?.description || "", 500);
     if (!source) return line;
-    const descriptionUr = descriptionBySource.get(source) || source;
+    const descriptionUr = descriptionBySource.get(source) || null;
     return {
       ...line,
       meta: {

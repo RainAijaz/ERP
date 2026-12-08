@@ -6,6 +6,7 @@ const {
 } = require("../../utils/approval-activity-log");
 const { toLocalDateOnly } = require("../../utils/date-only");
 const { resolveLocale } = require("../../utils/localized-name");
+const { prepareVoucherRemarksFields, voucherRemarksUpdateFields } = require("../../utils/voucher-urdu-text");
 const { resolveTranslation } = require("../../middleware/core/locale");
 const {
   resolveVoucherApprovalRequiredTx,
@@ -3689,6 +3690,7 @@ const createPurchaseVoucher = async ({
 
   const canCreate = canDo(req, "VOUCHER", scopeKey, "create");
   const canApprove = canApproveVoucherAction(req, scopeKey);
+  const remarksFields = await prepareVoucherRemarksFields(knex, payload?.description || payload?.remarks);
 
   const result = await knex.transaction(async (trx) => {
     const validated = await validatePurchaseVoucherPayloadTx({
@@ -3736,6 +3738,7 @@ const createPurchaseVoucher = async ({
         approved_by: queuedForApproval ? null : req.user.id,
         approved_at: queuedForApproval ? null : trx.fn.now(),
         remarks: validated.description,
+        ...remarksFields,
       })
       .returning(["id", "voucher_no", "status"]);
 
@@ -3850,6 +3853,7 @@ const updatePurchaseVoucher = async ({
 
   const canEdit = canDo(req, "VOUCHER", scopeKey, "edit");
   const canApprove = canApproveVoucherAction(req, scopeKey);
+  const remarksFields = await prepareVoucherRemarksFields(knex, payload?.description || payload?.remarks);
 
   const result = await knex.transaction(async (trx) => {
     const existing = await trx("erp.voucher_header")
@@ -3911,6 +3915,7 @@ const updatePurchaseVoucher = async ({
       purchase_category: validated.purchaseCategory,
       reference_no: validated.referenceNo,
       description: validated.description,
+      ...remarksFields,
       supplier_party_id: validated.supplierPartyId,
       payment_type: validated.paymentType,
       cash_paid_account_id: validated.cashPaidAccountId,
@@ -3959,6 +3964,7 @@ const updatePurchaseVoucher = async ({
       voucher_date: validated.voucherDate,
       book_no: validated.referenceNo,
       remarks: validated.description,
+      ...voucherRemarksUpdateFields(trx, validated.description, remarksFields),
       status: "APPROVED",
       approved_by: req.user.id,
       approved_at: trx.fn.now(),

@@ -7,9 +7,17 @@ const {
 } = require("./supplier-report-filter-service");
 const { toLocalDateOnly } = require("../../utils/date-only");
 const {
+  localizedNameSelect,
+  localizedNameSql,
   localizedNarrativeSql,
   supportsVoucherRemarksUr,
 } = require("../../utils/localized-name");
+const {
+  localizeBillReference,
+  localizePurchaseNote,
+  localizeReportUnit,
+  localizeReportVoucher,
+} = require("../../utils/report-localization");
 const {
   REPORT_ORDER_TYPES,
   REPORT_TYPES,
@@ -35,20 +43,6 @@ const PURCHASE_CATEGORY_FILTERS = Object.freeze({
   asset: "asset",
   consumable: "consumable",
 });
-
-// NULLIF matters: name_ur is frequently an empty string rather than NULL, and a
-// bare COALESCE would then render a blank cell instead of the English name.
-const localizedNameSelect = (alias, as, locale) =>
-  locale === "ur"
-    ? knex.raw(
-        `COALESCE(NULLIF(${alias}.name_ur, ''), ${alias}.name) as ${as}`,
-      )
-    : `${alias}.name as ${as}`;
-
-const localizedNameSql = (alias, locale) =>
-  locale === "ur"
-    ? `COALESCE(NULLIF(${alias}.name_ur, ''), ${alias}.name)`
-    : `${alias}.name`;
 
 // Color/size a purchase line was booked against, read from voucher_line.meta
 // (older vouchers used the rm_* key names). NULL when the line has no dimension.
@@ -480,6 +474,8 @@ const getPurchaseReportRows = async ({ req, filters }) => {
   };
 
   const locale = String(req?.locale || "en").toLowerCase();
+  const hasRemarksUr = locale === "ur" && await supportsVoucherRemarksUr();
+  const remarksSelect = knex.raw(`${localizedNarrativeSql({ locale, hasRemarksUr })} as remarks`);
   const rawMaterialRowsPromise = includeRawMaterialRows
     ? (() => {
         let query = knex("erp.voucher_header as vh")
@@ -512,7 +508,7 @@ const getPurchaseReportRows = async ({ req, filters }) => {
             "vh.voucher_no",
             "vh.voucher_date",
             "vh.book_no as bill_number",
-            knex.raw("COALESCE(NULLIF(vh.remarks, ''), '') as remarks"),
+            remarksSelect,
             "vh.branch_id",
             localizedNameSelect("b", "branch_name", locale),
             "pie.supplier_party_id",
@@ -596,7 +592,7 @@ const getPurchaseReportRows = async ({ req, filters }) => {
             "vh.voucher_no",
             "vh.voucher_date",
             "vh.book_no as bill_number",
-            knex.raw("COALESCE(NULLIF(vh.remarks, ''), '') as remarks"),
+            remarksSelect,
             "vh.branch_id",
             localizedNameSelect("b", "branch_name", locale),
             "pie.supplier_party_id",
@@ -653,7 +649,7 @@ const getPurchaseReportRows = async ({ req, filters }) => {
             "vh.voucher_no",
             "vh.voucher_date",
             "vh.book_no as bill_number",
-            knex.raw("COALESCE(NULLIF(vh.remarks, ''), '') as remarks"),
+            remarksSelect,
             "vh.branch_id",
             localizedNameSelect("b", "branch_name", locale),
             "pie.supplier_party_id",
@@ -735,7 +731,7 @@ const getPurchaseReportRows = async ({ req, filters }) => {
       voucher_no: Number(row.voucher_no),
       voucher_date: toLocalDateOnly(row.voucher_date),
       bill_number: row.bill_number || "",
-      remarks: row.remarks || "",
+      remarks: localizePurchaseNote(row.remarks, locale),
       branch_id: Number(row.branch_id || 0) || null,
       branch_name: row.branch_name || "",
       supplier_party_id: Number(row.supplier_party_id || 0) || null,
@@ -1215,6 +1211,7 @@ const fetchSupplierLedgerDetailLines = async ({ voucherHeaderIds, partyId, local
       localizedNameSelect("vc", "color_name", locale),
       localizedNameSelect("vs", "size_name", locale),
       "u.code as uom_code",
+      localizedNameSelect("u", "uom_name", locale),
       "vl.qty",
       "vl.rate",
       "vl.amount",
@@ -1258,6 +1255,7 @@ const fetchSupplierLedgerDetailLines = async ({ voucherHeaderIds, partyId, local
       name: name || "-",
       variant,
       uom_code: row.uom_code || "",
+      uom_label: localizeReportUnit(row.uom_code, row.uom_name, locale),
       qty: toQty(row.qty, 3),
       rate: toAmount(row.rate, 4),
       amount: toAmount(row.amount, 2),
@@ -1442,9 +1440,10 @@ const getSupplierLedgerRows = async ({ req, filters, options }) => {
       sr_no: index + 1,
       entry_date: entry.entry_date,
       voucher_no: entry.voucher_no,
-      bill_number: entry.bill_number,
+      bill_number: localizeBillReference(entry.bill_number, locale),
       voucher_type: entry.voucher_type,
-      description: entry.description,
+      voucher_type_label: localizeReportVoucher(entry.voucher_type, locale),
+      description: localizePurchaseNote(entry.description, locale),
       qty: entry.qty,
       debit: entry.debit,
       credit: entry.credit,
@@ -1749,6 +1748,7 @@ const getPendingGrnReportRows = async ({ req, filters }) => {
             "i.name as item_name",
             "i.name_ur as item_name_ur",
             "u.code as uom_code",
+            localizedNameSelect("u", "uom_name", locale),
             "vl.qty",
             localizedNameSelect("vc", "color_name", locale),
             localizedNameSelect("vs", "size_name", locale),
@@ -1921,6 +1921,7 @@ const getPendingGrnReportRows = async ({ req, filters }) => {
         color_name: line.color_name || "",
         size_name: line.size_name || "",
         uom_code: line.uom_code || "",
+        uom_label: localizeReportUnit(line.uom_code, line.uom_name, locale),
         purchase_category: line.purchase_category,
         qty: toQty(qty),
         allocated_qty: toQty(allocated),
@@ -2110,6 +2111,7 @@ const getSupplierAnalysisRows = async ({ req, filters }) => {
       "i.code as item_code",
       localizedNameSelect("i", "item_name", locale),
       "u.code as uom_code",
+      localizedNameSelect("u", "uom_name", locale),
       knex.raw(
         "COALESCE(NULLIF(vl.meta->>'color_id', ''), NULLIF(vl.meta->>'rm_color_id', '')) as color_id",
       ),
@@ -2179,6 +2181,7 @@ const getSupplierAnalysisRows = async ({ req, filters }) => {
         colorName: line.color_name || "",
         sizeName: line.size_name || "",
         uomCode: line.uom_code || "",
+        uomLabel: localizeReportUnit(line.uom_code, line.uom_name, locale),
         wac: 0,
         suppliers: new Map(),
       });
@@ -2299,6 +2302,7 @@ const getSupplierAnalysisRows = async ({ req, filters }) => {
       color_name: article.colorName,
       size_name: article.sizeName,
       uom_code: article.uomCode,
+      uom_label: article.uomLabel,
       supplier_count: supplierList.length,
       total_qty: totalQty,
       total_amount: totalAmount,

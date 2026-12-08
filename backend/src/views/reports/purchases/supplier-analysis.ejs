@@ -291,7 +291,7 @@ const reportPurposeTooltip = (() => {
                   <div class="font-semibold"><%= articleLabel(row) %></div>
                   <% if (row.item_code) { %><div class="text-[11px] text-slate-400"><%= row.item_code %></div><% } %>
                 </td>
-                <td class="px-4 py-3 text-slate-600"><%= row.uom_code || "-" %></td>
+                  <td class="px-4 py-3 text-slate-600"><%= row.uom_label || row.uom_code || "-" %></td>
                 <td class="px-4 py-3 text-right font-semibold tabular-nums <%= isMulti ? 'text-amber-700' : 'text-slate-700' %>"><%= row.supplier_count || 0 %></td>
                 <td class="px-4 py-3 text-right font-semibold tabular-nums text-slate-700"><%= formatQty(row.total_qty || 0) %></td>
                 <td class="px-4 py-3 text-right font-semibold tabular-nums text-slate-900"><%= formatMoney(row.total_amount || 0) %></td>

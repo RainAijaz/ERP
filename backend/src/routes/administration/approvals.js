@@ -9,6 +9,8 @@ const {
   requirePermission,
 } = require("../../middleware/access/role-permissions");
 const { applyMasterDataChange } = require("../../utils/approval-applier");
+const { supportsVoucherRemarksUr } = require("../../utils/localized-name");
+const { voucherRemarksUpdateFields } = require("../../utils/voucher-urdu-text");
 const { sendSkuRateNotification } = require("../../utils/sku-rate-notification");
 const {
   sendVoucherPaymentNotifications,
@@ -446,6 +448,10 @@ const applyVoucherApprovalChangeTx = async ({
     payload,
     "voucher_date",
   );
+  const remarks = hasDescription ? payload.description : payload.remarks;
+  const remarksUrFields = (hasDescription || hasRemarks) && (await supportsVoucherRemarksUr())
+    ? voucherRemarksUpdateFields(trx, remarks, { remarks_ur: payload.remarks_ur ?? null })
+    : {};
 
   await trx("erp.voucher_header")
     .where({ id: voucherId })
@@ -461,11 +467,8 @@ const applyVoucherApprovalChangeTx = async ({
       book_no: hasReferenceNo
         ? payload.reference_no || null
         : trx.raw("book_no"),
-      remarks: hasDescription
-        ? (payload.description ?? null)
-        : hasRemarks
-          ? (payload.remarks ?? null)
-          : trx.raw("remarks"),
+      remarks: hasDescription || hasRemarks ? remarks ?? null : trx.raw("remarks"),
+      ...remarksUrFields,
       status: "APPROVED",
       approved_by: approverId,
       approved_at: trx.fn.now(),

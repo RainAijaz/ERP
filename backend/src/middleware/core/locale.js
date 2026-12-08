@@ -5799,3 +5799,22 @@ Object.assign(translations.ur, {
   dashboard_orders_30_days: "بک شدہ آرڈرز · گزشتہ 30 دن",
   dashboard_sales_trend: "فروخت کا رجحان",
 });
+
+Object.assign(translations.en, {
+  report_bill_reference: "Bill #",
+  report_rate_not_confirmed: "Rate not confirmed",
+  report_unit_kilogram: "Kilogram",
+  report_unit_gram: "Gram",
+  report_unit_piece: "Piece",
+  report_unit_meter: "Metre",
+  report_unit_liter: "Litre",
+});
+Object.assign(translations.ur, {
+  report_bill_reference: "بل نمبر",
+  report_rate_not_confirmed: "قیمت کی تصدیق نہیں ہوئی",
+  report_unit_kilogram: "کلوگرام",
+  report_unit_gram: "گرام",
+  report_unit_piece: "عدد",
+  report_unit_meter: "میٹر",
+  report_unit_liter: "لیٹر",
+});

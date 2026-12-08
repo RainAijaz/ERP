@@ -16,6 +16,7 @@ const {
   supportsVoucherRemarksUr,
 } = require("../../utils/localized-name");
 const { resolveTranslation } = require("../../middleware/core/locale");
+const { localizeReportVoucher } = require("../../utils/report-localization");
 const {
   loadSalesOrderReceivableSummaryMapTx,
 } = require("./sales-voucher-service");
@@ -1015,6 +1016,7 @@ const getSalesReportRows = async ({
 }) => {
   const locale = resolveLocale(req?.locale);
   if (!filters.reportLoaded) return [];
+  const hasRemarksUr = locale === "ur" && await supportsVoucherRemarksUr();
 
   const rawMovementKind = String(movementKind || "SALE").trim().toUpperCase();
   const normalizedMovementKind =
@@ -1049,7 +1051,7 @@ const getSalesReportRows = async ({
       "vh.voucher_no",
       knex.raw("to_char(vh.voucher_date, 'YYYY-MM-DD') as voucher_date"),
       "vh.book_no as bill_number",
-      knex.raw("COALESCE(NULLIF(vh.remarks, ''), '') as remarks"),
+      knex.raw(`${localizedNarrativeSql({ locale, hasRemarksUr })} as remarks`),
       "vh.branch_id",
       localizedNameSelect("b", "branch_name", locale),
       "sh.payment_type",
@@ -2135,6 +2137,7 @@ const getCustomerLedgerRows = async ({ req, filters, options }) => {
       voucher_no: entry.voucher_no,
       bill_number: entry.bill_number,
       voucher_type: entry.voucher_type,
+      voucher_type_label: localizeReportVoucher(entry.voucher_type, locale),
       description: entry.description,
       qty: entry.qty,
       debit: entry.debit,

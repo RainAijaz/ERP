@@ -8,6 +8,7 @@ const {
 const { toLocalDateOnly } = require("../../utils/date-only");
 const { normalizeConversionFactor } = require("../../utils/uom-conversion");
 const { translateUrduWithFallback } = require("../../utils/translate");
+const { prepareVoucherRemarksFields, voucherRemarksUpdateFields } = require("../../utils/voucher-urdu-text");
 const {
   resolveVoucherApprovalRequiredTx,
 } = require("../../utils/voucher-approval-policy");
@@ -3473,6 +3474,7 @@ const saveSalesVoucherTx = async ({
   voucherTypeCode,
   scopeKey,
   payload,
+  remarksFields,
   mode,
   voucherId = null,
 }) => {
@@ -3582,6 +3584,7 @@ const saveSalesVoucherTx = async ({
         approved_by: queuedForApproval ? null : req.user.id,
         approved_at: queuedForApproval ? null : trx.fn.now(),
         remarks: validated.remarks,
+        ...remarksFields,
       })
       .returning(["id", "voucher_no", "status"]);
     headerId = Number(header.id);
@@ -3611,6 +3614,7 @@ const saveSalesVoucherTx = async ({
         voucher_date: validated.voucherDate,
         book_no: validated.bookNo,
         remarks: validated.remarks,
+        ...voucherRemarksUpdateFields(trx, validated.remarks, remarksFields),
         status: "APPROVED",
         approved_by: req.user.id,
         approved_at: trx.fn.now(),
@@ -3693,16 +3697,19 @@ const saveSalesVoucherTx = async ({
         voucherId: headerId,
         voucherTypeCode,
         summary: `UPDATE ${voucherTypeCode} #${voucherNo}`,
-        newValue: toApprovalPayload({
-          action: "update",
-          voucherTypeCode,
-          voucherId: headerId,
-          voucherNo,
-          validated,
-          permissionReroute: !canEdit,
-          negativeStockApprovalReroute: salesNegativeStockRouting.negativeStockApprovalReroute,
-          approvalReason: salesNegativeStockRouting.approvalReason,
-        }),
+        newValue: {
+          ...toApprovalPayload({
+            action: "update",
+            voucherTypeCode,
+            voucherId: headerId,
+            voucherNo,
+            validated,
+            permissionReroute: !canEdit,
+            negativeStockApprovalReroute: salesNegativeStockRouting.negativeStockApprovalReroute,
+            approvalReason: salesNegativeStockRouting.approvalReason,
+          }),
+          ...remarksFields,
+        },
       }),
     };
   }
@@ -3758,6 +3765,7 @@ const createSalesVoucher = async ({
   scopeKey,
   payload,
 }) => {
+  const remarksFields = await prepareVoucherRemarksFields(knex, payload?.description || payload?.remarks);
   const result = await knex.transaction((trx) =>
     saveSalesVoucherTx({
       trx,
@@ -3765,6 +3773,7 @@ const createSalesVoucher = async ({
       voucherTypeCode,
       scopeKey,
       payload,
+      remarksFields,
       mode: "create",
     }),
   );
@@ -3793,6 +3802,7 @@ const updateSalesVoucher = async ({
   scopeKey,
   payload,
 }) => {
+  const remarksFields = await prepareVoucherRemarksFields(knex, payload?.description || payload?.remarks);
   const result = await knex.transaction((trx) =>
     saveSalesVoucherTx({
       trx,
@@ -3800,6 +3810,7 @@ const updateSalesVoucher = async ({
       voucherTypeCode,
       scopeKey,
       payload,
+      remarksFields,
       mode: "update",
       voucherId,
     }),

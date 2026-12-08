@@ -9,7 +9,7 @@ const resolveLocale = (value) => String(value || "en").toLowerCase();
 
 const localizedNameSql = (alias, locale, column = "name") =>
   resolveLocale(locale) === "ur"
-    ? `COALESCE(NULLIF(${alias}.${column}_ur, ''), ${alias}.${column})`
+    ? `COALESCE(NULLIF(BTRIM(${alias}.${column}_ur), ''), ${alias}.${column})`
     : `${alias}.${column}`;
 
 // For a COALESCE across sibling tables (a row references exactly one of
@@ -51,10 +51,12 @@ const localizedNameGroupBy = (alias, locale, column = "name") =>
 // cannot be joined; it has to be recovered by matching the narration text back
 // to the line that produced it, with the header pair as the fallback.
 const voucherLineNarrationUrduSql = (narrationExpr, voucherAlias) =>
-  `(SELECT NULLIF(vl_narr_ur.meta->>'description_ur', '')
+  `(SELECT NULLIF(BTRIM(vl_narr_ur.meta->>'description_ur'), '')
       FROM erp.voucher_line vl_narr_ur
      WHERE vl_narr_ur.voucher_header_id = ${voucherAlias}.id
-       AND NULLIF(vl_narr_ur.meta->>'description', '') = NULLIF(${narrationExpr}, '')
+       AND NULLIF(BTRIM(vl_narr_ur.meta->>'description'), '') = NULLIF(BTRIM(${narrationExpr}), '')
+       AND NULLIF(BTRIM(vl_narr_ur.meta->>'description_ur'), '') IS NOT NULL
+     ORDER BY vl_narr_ur.line_no
      LIMIT 1)`;
 
 // prefer: which English source the report already showed first. Preserved
@@ -70,7 +72,7 @@ const localizedNarrativeSql = ({
   const remarks = `NULLIF(${voucherAlias}.remarks, '')`;
   const narration = narrationExpr ? `NULLIF(${narrationExpr}, '')` : null;
   const isUrdu = resolveLocale(locale) === "ur" && hasRemarksUr;
-  const remarksUr = `NULLIF(${voucherAlias}.remarks_ur, '')`;
+  const remarksUr = `NULLIF(BTRIM(${voucherAlias}.remarks_ur), '')`;
 
   if (!narration) {
     return isUrdu ? `COALESCE(${remarksUr}, ${remarks})` : remarks;
@@ -89,7 +91,7 @@ const localizedNarrativeSql = ({
   // narration copied from the remark resolves through the header pair.
   return `COALESCE(
     ${narrationUr},
-    CASE WHEN ${narrationExpr} IS NOT DISTINCT FROM ${voucherAlias}.remarks
+    CASE WHEN NULLIF(BTRIM(${narrationExpr}), '') IS NOT DISTINCT FROM NULLIF(BTRIM(${voucherAlias}.remarks), '')
          THEN ${remarksUr} END,
     ${narration},
     ${remarksUr},
@@ -101,21 +103,26 @@ const localizedNarrativeSql = ({
 // jsonb yields NULL for a missing key, so the English term still wins.
 const localizedLineDescriptionSql = (locale, lineAlias = "vl") =>
   resolveLocale(locale) === "ur"
-    ? `COALESCE(NULLIF(${lineAlias}.meta->>'description_ur', ''), NULLIF(${lineAlias}.meta->>'description', ''))`
+    ? `COALESCE(NULLIF(BTRIM(${lineAlias}.meta->>'description_ur'), ''), NULLIF(${lineAlias}.meta->>'description', ''))`
     : `NULLIF(${lineAlias}.meta->>'description', '')`;
 
 // voucher_header.remarks_ur arrived in a later migration, so a database that
 // has not run it must not have the column named in SQL at all. Resolved once
 // and cached, the same guard the stock ledger uses.
-let voucherRemarksUrSupport = null;
-const supportsVoucherRemarksUr = () => {
-  if (!voucherRemarksUrSupport) {
-    voucherRemarksUrSupport = knex.schema
+const voucherRemarksUrSupport = new WeakMap();
+const supportsVoucherRemarksUr = (db = knex) => {
+  if (!voucherRemarksUrSupport.has(db)) {
+    const support = db.schema
       .withSchema("erp")
       .hasColumn("voucher_header", "remarks_ur")
-      .catch(() => false);
+      .catch((err) => {
+        voucherRemarksUrSupport.delete(db);
+        console.error("Error checking voucher remarks localization:", err);
+        return false;
+      });
+    voucherRemarksUrSupport.set(db, support);
   }
-  return voucherRemarksUrSupport;
+  return voucherRemarksUrSupport.get(db);
 };
 
 module.exports = {
