@@ -314,8 +314,8 @@
             <% rows.forEach((row, rowIndex) => { %>
               <tr class="bg-white odd:bg-slate-50/30" data-row data-active="true">
                 <td class="px-3 py-2" data-sort-value="<%= rowIndex + 2 %>"><%= rowIndex + 2 %></td>
-                <td class="px-3 py-2" data-sort-value="<%= row.entry_date || '' %>"><%= formatDate(row.entry_date) %></td>
-                <td class="px-3 py-2"><%= row.voucher_type_label || row.voucher_type || '-' %></td>
+                <td class="px-3 py-2" data-report-summary="lead" data-sort-value="<%= row.entry_date || '' %>"><%= formatDate(row.entry_date) %></td>
+                <td class="px-3 py-2" data-report-summary><%= row.voucher_type_label || row.voucher_type || '-' %></td>
                 <td class="px-3 py-2" data-sort-value="<%= Number(row.voucher_no || 0) %>"><%= row.voucher_no || '-' %></td>
                 <% if (showLedgerNarrativeCols) { %>
                   <td class="px-3 py-2"><%= row.bill_number || '-' %></td>
@@ -326,7 +326,7 @@
                 <td class="px-3 py-2 text-right" data-sort-value="<%= Number(row.qty || 0) %>"><%= formatNumber(row.qty || 0, 3) %></td>
                 <td class="px-3 py-2 text-right" data-sort-value="<%= Number(row.debit || 0) %>"><%= formatNumber(row.debit || 0, 2) %></td>
                 <td class="px-3 py-2 text-right" data-sort-value="<%= Number(row.credit || 0) %>"><%= formatNumber(row.credit || 0, 2) %></td>
-                <td class="px-3 py-2 text-right font-semibold" data-sort-value="<%= Number(row.balance || 0) %>"><%- include('../../base/partials/payable-balance', { balance: row.balance || 0, balanceOrientation: 'receivable', formatNumber, t }) %></td>
+                <td class="px-3 py-2 text-right font-semibold" data-report-summary data-sort-value="<%= Number(row.balance || 0) %>"><%- include('../../base/partials/payable-balance', { balance: row.balance || 0, balanceOrientation: 'receivable', formatNumber, t }) %></td>
                 <% if (includeBranchColumn) { %>
                   <td class="px-3 py-2"><%= row.branch_name || '-' %></td>
                 <% } %>

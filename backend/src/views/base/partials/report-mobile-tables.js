@@ -33,6 +33,7 @@
   var layouts = new WeakMap();
   var wrapperLayouts = new WeakMap();
   var tableViewLabel = <%- JSON.stringify(t("report_table_view")) %>;
+  var detailsLabel = <%- JSON.stringify(t("details")) %>;
 
   // `data-report-table` is the site-wide report hook (see report-table-sort.js).
   // `data-mobile-report` is the opt-in for the handful of report tables that
@@ -153,6 +154,7 @@
   var stampRow = function (tr, labels, columnCount, opts) {
     if (isBand(tr, columnCount)) {
       tr.setAttribute("data-mobile-row", "band");
+      tr.toggleAttribute("data-mobile-blank-band", matches(tr, GROUP_BAND) && /^[–—-]$/.test(text(tr)));
       Array.prototype.forEach.call(tr.cells, function (td) {
         td.setAttribute("data-mobile-role", "band");
         td.removeAttribute("data-mobile-label");
@@ -164,6 +166,9 @@
     tr.setAttribute("data-mobile-row", totalShaped ? "total" : "data");
 
     var col = 0;
+    var summaryLead = Array.from(tr.cells).find(function (td) {
+      return td.dataset.reportSummary === "lead";
+    });
 
     Array.prototype.forEach.call(tr.cells, function (td, index) {
       var startCol = col;
@@ -192,7 +197,7 @@
 
       // The identifying cell of a data row heads the card — this is what makes
       // a stack of cards scannable rather than a wall of label/value pairs.
-      if (!totalShaped && span === 1 && startCol === opts.leadColumn) {
+      if (td === summaryLead || (!summaryLead && !totalShaped && span === 1 && startCol === opts.leadColumn)) {
         td.setAttribute("data-mobile-role", "lead");
         td.setAttribute("data-mobile-label", label);
         return;
@@ -206,6 +211,20 @@
         td.removeAttribute("data-mobile-span");
       }
     });
+
+    if (summaryLead && !summaryLead.querySelector("[data-mobile-row-toggle]")) {
+      var toggle = document.createElement("button");
+      toggle.className = "hidden rounded-lg border border-slate-200 bg-slate-50 text-accent";
+      toggle.type = "button";
+      toggle.setAttribute("data-mobile-row-toggle", detailsLabel);
+      toggle.setAttribute("aria-label", detailsLabel);
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.addEventListener("click", function () {
+        toggle.setAttribute("aria-expanded", String(tr.toggleAttribute("data-mobile-row-expanded")));
+      });
+      summaryLead.prepend(toggle);
+      tr.setAttribute("data-mobile-row-summary", "");
+    }
   };
 
   var stampTable = function (table) {

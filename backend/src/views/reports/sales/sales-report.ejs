@@ -461,16 +461,16 @@ const distinctCount = (rows, key) => { const values = new Set(); (rows || []).fo
                 </tr>
                 <% (group.lines || []).forEach((line) => { %>
                   <tr class="<%= String(line.movement_kind || '').trim().toUpperCase() === 'RETURN' ? 'bg-rose-50 hover:bg-rose-100' : String(line.row_status || '').trim().toUpperCase() === 'LOOSE' ? 'bg-amber-50 hover:bg-amber-100' : 'bg-white odd:bg-slate-50 even:bg-white hover:bg-slate-100' %>" data-row data-active="true" data-report-group-line data-report-group-key="<%= group.key %>">
-                    <td class="px-3 py-2"><%= formatDate(line.voucher_date) %></td>
+                    <td class="px-3 py-2" data-report-summary><%= formatDate(line.voucher_date) %></td>
                     <% if (selectedOrderBy !== "voucher") { %>
                       <td class="px-3 py-2 font-semibold text-slate-800"><%= line.voucher_no || "-" %></td>
                       <td class="px-3 py-2"><%= line.bill_number || "-" %></td>
                     <% } %>
                     <% if (selectedOrderBy !== "voucher") { %>
-                      <td class="px-3 py-2"><%= resolveRowCustomerName(line) %></td>
+                      <td class="px-3 py-2" data-report-summary="lead"><%= resolveRowCustomerName(line) %></td>
                     <% } %>
                     <% if (selectedOrderBy !== "article") { %>
-                      <td class="px-3 py-2"><%= line.item_label || "-" %></td>
+                      <td class="px-3 py-2" data-report-summary<% if (selectedOrderBy === "voucher") { %>="lead"<% } %>><%= line.item_label || "-" %></td>
                     <% } %>
                     <td class="px-3 py-2"><%= line.salesman_name || "-" %></td>
                     <% if (selectedOrderBy !== "voucher") { %>
@@ -482,7 +482,7 @@ const distinctCount = (rows, key) => { const values = new Set(); (rows || []).fo
                     <% if (showReturnReasonFilter) { %>
                       <td class="px-3 py-2"><%= line.return_reason_label || "-" %></td>
                     <% } %>
-                    <td class="px-3 py-2 text-right font-semibold">
+                    <td class="px-3 py-2 text-right font-semibold" data-report-summary>
                       <div class="flex flex-wrap items-center justify-end gap-2">
                         <% if (String(line.movement_kind || '').trim().toUpperCase() === 'RETURN') { %>
                           <span class="inline-flex rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-rose-700"><%= saleReturnLabel %></span>
@@ -497,7 +497,7 @@ const distinctCount = (rows, key) => { const values = new Set(); (rows || []).fo
                       <td class="px-3 py-2 text-right"><%= formatMoney(line.pair_discount || 0) %></td>
                     <% } %>
                     <td class="px-3 py-2 text-right text-rose-700"><%= formatMoney(line.discount_amount || 0) %></td>
-                    <td class="px-3 py-2 text-right font-semibold text-emerald-700"><%= formatMoney(line.net_amount || 0) %></td>
+                    <td class="px-3 py-2 text-right font-semibold text-emerald-700" data-report-summary><%= formatMoney(line.net_amount || 0) %></td>
                     <% } %>
                     <% if (includeBranchColumn) { %>
                       <td class="px-3 py-2"><%= line.branch_name || "-" %></td>

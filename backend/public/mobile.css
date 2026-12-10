@@ -52,6 +52,10 @@ main:has(> [data-dashboard-page]) {
   margin-block-start: 0.875rem;
 }
 
+[data-dashboard-intro] {
+  display: none;
+}
+
 [data-dashboard-links] {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
@@ -86,11 +90,27 @@ main:has(> [data-dashboard-page]) {
   padding: 0.625rem;
 }
 
+[data-kpi-grid] [data-kpi-label] {
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 [data-kpi-value] {
   font-size: clamp(1rem, 4.7vw, 1.375rem);
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+[data-kpi-collapsible]:not([data-kpi-expanded]) [data-kpi-extra] {
+  display: none;
+}
+
+[data-kpi-collapsible] [data-kpi-toggle] {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  margin-block-start: 0.5rem;
 }
 
 [data-analytics] > .grid,
@@ -156,6 +176,46 @@ main:has(> [data-dashboard-page]) {
   column-gap: 0.625rem;
 }
 
+[data-mobile-report-card] tr[data-mobile-row-summary]:not([data-mobile-row-expanded]) > td:not([data-report-summary]) {
+  display: none !important;
+}
+
+[data-mobile-report-card] tr[data-mobile-row-summary] td[data-report-summary="lead"] {
+  position: relative;
+  padding-inline-end: 5.5rem !important;
+  min-block-size: 2.75rem;
+}
+
+[data-mobile-report-card] [data-mobile-row-toggle] {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  min-block-size: 2.75rem;
+  max-inline-size: 5rem;
+  padding-inline: 0.5rem;
+  font-size: 0.75rem;
+}
+
+[data-mobile-report-card] [data-mobile-row-toggle]::before {
+  content: attr(data-mobile-row-toggle);
+}
+
+[data-mobile-report-card] [data-mobile-row-toggle][aria-expanded="true"] {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+[data-report-page] [data-mobile-report-card] tr[data-mobile-row-summary] {
+  padding-block: 0.875rem;
+  row-gap: 0.625rem;
+}
+
+[data-mobile-report-card] tr[data-mobile-blank-band] {
+  display: none;
+}
+
 [data-report-page] [data-mobile-report-card] td:is([data-mobile-role="field"], [data-mobile-role="lead"])::before,
 [data-dashboard-page] [data-mobile-report-card] td:is([data-mobile-role="field"], [data-mobile-role="lead"])::before {
   font-size: 0.75rem;
@@ -204,4 +264,50 @@ html[lang="ur"] [data-mobile-report-card] td[data-mobile-label]::before {
   inset-block-end: 0;
   padding-block: 0.25rem;
   background-color: inherit;
+}
+
+[data-date-range-panel][data-mobile-date-bound] [data-mobile-date-tabs] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+[data-mobile-date-tabs] button {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-block-size: 3.25rem;
+  padding: 0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+[data-mobile-date-tabs] button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+[data-mobile-date-tabs] strong,
+[data-mobile-date-calendar] button[data-iso] {
+  font-family: system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+html[lang="ur"] body [data-mobile-date-tabs] button span,
+html[lang="ur"] body [data-mobile-date-calendar] :is(button[data-iso], .grid > span) {
+  line-height: 1.5;
+}
+
+[data-date-range-panel] [data-mobile-date-calendar] :is([data-iso], [data-date-range-month-1-grid] > span, [data-date-range-month-2-grid] > span) {
+  min-block-size: 2.125rem;
+}
+
+[data-date-range-panel][data-mobile-date-bound] :is([data-mobile-date-original], [data-date-range-caption]),
+[data-mobile-date-bound="from"] [data-mobile-date-calendar="to"],
+[data-mobile-date-bound="to"] [data-mobile-date-calendar="from"],
+[data-date-range-panel][data-mobile-date-bound] :has(> [data-mobile-date-calendar]) > :not([data-mobile-date-calendar]) {
+  display: none;
+}
+
+[data-date-range-panel][data-mobile-date-bound] :has(> [data-mobile-date-calendar]) {
+  grid-template-columns: minmax(0, 1fr);
 }

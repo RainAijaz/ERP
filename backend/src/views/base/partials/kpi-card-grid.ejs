@@ -21,10 +21,10 @@
        const todayVal   = card.value === null ? NOT_TRACKED : card.value;
        const yestVal    = card.daily ? ((card.valueAlt === null || card.valueAlt === undefined) ? NOT_TRACKED : card.valueAlt) : todayVal;
   %>
-    <a href="<%= card.href %>" class="group rounded-2xl border <%= tn.wrap %> p-3 transition sm:p-5"<% if (card.daily) { %> data-kpi-daily<% } %>>
+    <a href="<%= card.href %>" class="group rounded-2xl border <%= tn.wrap %> p-3 transition sm:p-5"<% if (card.daily) { %> data-kpi-daily<% } %><% if (mobileKpis && !mobileKpis.has(card)) { %> data-kpi-extra<% } %>>
       <div class="flex items-start justify-between gap-2 sm:gap-3">
         <div class="min-w-0 space-y-1 sm:space-y-2">
-          <div class="text-[10px] font-semibold uppercase tracking-[0.14em] <%= tn.label %> sm:text-[11px] sm:tracking-[0.24em]"><%= todayLabel %></div>
+          <div class="text-[10px] font-semibold uppercase tracking-[0.14em] <%= tn.label %> sm:text-[11px] sm:tracking-[0.24em]" data-kpi-label><%= todayLabel %></div>
           <% if (card.value === null && !card.daily) { %>
             <div class="text-base font-semibold text-slate-400 sm:text-lg"><%= NOT_TRACKED %></div>
           <% } else { %>

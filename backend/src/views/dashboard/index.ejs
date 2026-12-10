@@ -39,9 +39,9 @@
   const NOT_TRACKED = t("not_tracked");
   // Format a numeric metric; null/undefined => null (caller renders "Not tracked").
   const fmt = (v) =>
-    v === null || v === undefined ? t("dashboard_unavailable") : formatNumberDisplay(v, { decimals: 0, fallback: null });
+    v === null || v === undefined ? t("dashboard_unavailable") : formatNumberDisplay(v, { decimals: 0, fallback: null, grouping: true });
   const fmtPct = (v) => (v === null || v === undefined ? null : `${formatNumberDisplay(v, { decimals: 0 })}%`);
-  const fmtQty = (v) => (v === null || v === undefined ? t("dashboard_unavailable") : formatNumberDisplay(v, { decimals: 1, fallback: null }));
+  const fmtQty = (v) => (v === null || v === undefined ? t("dashboard_unavailable") : formatNumberDisplay(v, { decimals: 1, fallback: null, grouping: true }));
 
   // Tailwind tone presets (aligned with existing ERP card palette).
   const TONES = {
@@ -93,6 +93,7 @@
     { show: canReturnables,       href: "/reports/returnables/vendor-performance", label: t("overdue_returnables"), value: fmt(kpis.overdueReturnables), tone: "rose",  icon: "warn" },
     { show: canApprovals,         href: "#alerts-panel",                          label: t("critical_alerts"),     value: fmt(kpis.criticalAlerts),  tone: "rose",    icon: "bolt" },
   ].filter((c) => c.show);
+  const mobileKpis = new Set(kpiCards.filter((card, index) => index < 3 || card.icon === "wallet"));
 
   // ---- Order pipeline cards ----------------------------------------------
   // Commitments, NOT revenue. Rendered as their own band below the KPI grid so
@@ -199,7 +200,7 @@
     <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
       <div class="space-y-2">
         <h1 class="text-2xl font-display text-ink sm:text-3xl"><%= t("dashboard") %></h1>
-        <p class="text-sm text-muted"><%= t("welcome") %></p>
+        <p class="text-sm text-muted" data-dashboard-intro><%= t("welcome") %></p>
       </div>
       <% if (typeof branchName !== "undefined" && branchName) { %>
         <span class="inline-flex items-center gap-2 self-start rounded-full border border-slate-200 bg-slate-50 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-slate-600">
@@ -233,18 +234,23 @@
     <!-- ===== SECTION 1: Executive KPI cards (admin only) ===== -->
     <% if (isAdminUser && (kpiCards.length || pipelineCards.length)) { %>
       <div class="mt-6" data-kpi-scope>
-        <%- include("../base/partials/kpi-card-grid", { cards: kpiCards, TONES, NOT_TRACKED, svg }) %>
+        <div id="dashboard-metrics">
+        <%- include("../base/partials/kpi-card-grid", { cards: kpiCards, TONES, NOT_TRACKED, svg, mobileKpis }) %>
 
         <%# Order Pipeline — commitments, kept separate from revenue. %>
         <% if (pipelineCards.length) { %>
-          <div class="mt-8">
+          <div class="mt-8" data-kpi-extra>
             <div class="mb-3 flex items-center gap-3">
               <h3 class="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500"><%= t("order_pipeline") %></h3>
               <span class="h-px flex-1 bg-slate-200"></span>
             </div>
-            <%- include("../base/partials/kpi-card-grid", { cards: pipelineCards, TONES, NOT_TRACKED, svg }) %>
+            <%- include("../base/partials/kpi-card-grid", { cards: pipelineCards, TONES, NOT_TRACKED, svg, mobileKpis: null }) %>
             <p class="mt-3 text-xs text-slate-400"><%= t("order_pipeline_note") %></p>
           </div>
+        <% } %>
+        </div>
+        <% if (kpiCards.length > mobileKpis.size || pipelineCards.length) { %>
+          <button type="button" class="hidden rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-accent" data-kpi-toggle data-expanded-label="<%= t('dashboard_fewer_metrics') %>" aria-controls="dashboard-metrics" aria-expanded="false"><%= t("dashboard_more_metrics") %></button>
         <% } %>
       </div>
     <% } %>
@@ -421,10 +427,10 @@
           <tbody>
             <% branchRows.forEach((r) => { %>
               <tr class="bg-white transition-colors odd:bg-slate-50/30 hover:bg-slate-50">
-                <td class="whitespace-nowrap px-3 py-2.5 font-semibold text-slate-800"><%= branchLabel(r) %></td>
+                <td class="whitespace-nowrap px-3 py-2.5 font-semibold text-slate-800" data-report-summary="lead"><%= branchLabel(r) %></td>
                 <td class="<%= cell %> <%= soft %> <%= grp %>"><%= cash(r.todaySales) %></td>
                 <td class="<%= cell %> <%= soft %>"><%= cash(r.yesterdaySales) %></td>
-                <td class="<%= cell %> <%= lead %>"><%= cash(r.monthRevenue) %></td>
+                <td class="<%= cell %> <%= lead %>" data-report-summary><%= cash(r.monthRevenue) %></td>
                 <td class="<%= cell %> text-slate-700"><%= qty(r.dozensMonth) %></td>
                 <td class="<%= cell %> <%= soft %> <%= grp %>"><%= cash(r.ordersBookedToday) %></td>
                 <td class="<%= cell %> <%= soft %>"><%= cash(r.ordersBookedYesterday) %></td>
@@ -438,10 +444,10 @@
           <% if (branchTotals) { %>
             <tfoot class="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
               <tr data-report-total>
-                <td class="whitespace-nowrap px-3 py-3 text-xs uppercase tracking-wide text-slate-500"><%= t("total") %></td>
+                <td class="whitespace-nowrap px-3 py-3 text-xs uppercase tracking-wide text-slate-500" data-report-summary="lead"><%= t("total") %></td>
                 <td class="<%= footCell %> <%= grp %>"><%= cash(branchTotals.todaySales) %></td>
                 <td class="<%= footCell %>"><%= cash(branchTotals.yesterdaySales) %></td>
-                <td class="<%= footCell %>"><%= cash(branchTotals.monthRevenue) %></td>
+                <td class="<%= footCell %>" data-report-summary><%= cash(branchTotals.monthRevenue) %></td>
                 <td class="<%= footCell %>"><%= qty(branchTotals.dozensMonth) %></td>
                 <td class="<%= footCell %> <%= grp %>"><%= cash(branchTotals.ordersBookedToday) %></td>
                 <td class="<%= footCell %>"><%= cash(branchTotals.ordersBookedYesterday) %></td>
@@ -601,6 +607,17 @@
 <!-- ===== Collapse heavy panels on phones, always open from lg up ===== -->
 <script>
   (function () {
+    const metrics = document.querySelector("[data-kpi-scope]");
+    const toggle = metrics?.querySelector("[data-kpi-toggle]");
+    if (toggle) {
+      const collapsedLabel = toggle.textContent.trim();
+      metrics.setAttribute("data-kpi-collapsible", "");
+      toggle.addEventListener("click", () => {
+        const expanded = metrics.toggleAttribute("data-kpi-expanded");
+        toggle.setAttribute("aria-expanded", String(expanded));
+        toggle.textContent = expanded ? toggle.dataset.expandedLabel : collapsedLabel;
+      });
+    }
     const panels = document.querySelectorAll("details[data-mobile-collapsible]");
     if (!panels.length) return;
     const mq = window.matchMedia("(max-width: 1023px)");
