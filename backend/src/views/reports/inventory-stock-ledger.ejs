@@ -345,14 +345,14 @@
                 ? tt(row.voucherKindKey, String(row.voucherKindFallback || "").trim())
                 : String(row.voucherKindFallback || "").trim(); %>
               <tr class="bg-white odd:bg-slate-50 even:bg-white hover:bg-slate-100">
-                <td class="px-3 py-2"><%= formatDate(row.txnDate) %></td>
+                <td class="px-3 py-2" data-report-summary><%= formatDate(row.txnDate) %></td>
                 <td class="px-3 py-2">
                   <div><%= `${row.voucherTypeCode || "-"}-${row.voucherNo || "-"}` %></div>
                   <% if (voucherKindText) { %>
                     <div class="text-xs text-slate-500"><%= voucherKindText %></div>
                   <% } %>
                 </td>
-                <td class="px-3 py-2"><%= detailText %></td>
+                <td class="px-3 py-2" data-report-summary="lead"><%= detailText %></td>
                 <% if (showLedgerColorSizeColumns) { %>
                   <td class="px-3 py-2"><%= row.colorName || "-" %></td>
                   <td class="px-3 py-2"><%= row.sizeName || "-" %></td>
@@ -374,7 +374,7 @@
                 <% } %>
                 <td class="px-3 py-2 text-right font-semibold"><%= formatMoney(row.inValue) %></td>
                 <td class="px-3 py-2 text-right font-semibold"><%= formatMoney(row.outValue) %></td>
-                <td class="px-3 py-2 text-right font-semibold"><%= formatMoney(row.runningValue) %></td>
+                <td class="px-3 py-2 text-right font-semibold" data-report-summary><%= formatMoney(row.runningValue) %></td>
                 <% if (includeBranchColumn) { %>
                   <td class="px-3 py-2"><%= row.branchName || "-" %></td>
                 <% } %>

@@ -29,6 +29,11 @@
 
   var MOBILE_QUERY = "(max-width: 1023px)";
   var mq = window.matchMedia(MOBILE_QUERY);
+  var phone = window.matchMedia("(max-width: 767px)");
+  var layouts = new WeakMap();
+  var wrapperLayouts = new WeakMap();
+  var tableViewLabel = <%- JSON.stringify(t("report_table_view")) %>;
+  var detailsLabel = <%- JSON.stringify(t("details")) %>;
 
   // `data-report-table` is the site-wide report hook (see report-table-sort.js).
   // `data-mobile-report` is the opt-in for the handful of report tables that
@@ -76,28 +81,26 @@
     var rows = table.tHead ? Array.prototype.slice.call(table.tHead.rows) : [];
     if (!rows.length) return [];
 
-    var expanded = rows.map(labelsFromRow);
-    var width = expanded.reduce(function (max, labels) {
-      return Math.max(max, labels.length);
-    }, 0);
-    // Rowspan'd cells (a header that covers both rows) leave short rows; those
-    // carry no extra information for the columns they do not reach.
-    var deepest = expanded.filter(function (labels) {
-      return labels.length === width;
-    });
-    if (!deepest.length) return expanded[expanded.length - 1] || [];
+    if (rows.length === 1) return labelsFromRow(rows[0]);
 
-    var out = [];
-    for (var col = 0; col < width; col += 1) {
-      var parts = [];
-      deepest.forEach(function (labels) {
-        var label = labels[col];
-        // Skip blanks and don't repeat a group caption that equals its child.
-        if (label && parts.indexOf(label) === -1) parts.push(label);
+    var columns = [];
+    var remaining = [];
+    rows.forEach(function (row, rowIndex) {
+      var column = 0;
+      Array.prototype.forEach.call(row.cells, function (cell) {
+        while (remaining[column] > rowIndex) column += 1;
+        var label = text(cell);
+        var span = colspanOf(cell);
+        var endRow = cell.rowSpan === 0 ? rows.length : rowIndex + cell.rowSpan;
+        for (var i = column; i < column + span; i += 1) {
+          remaining[i] = endRow;
+          var parts = columns[i] || (columns[i] = []);
+          if (label && !parts.includes(label)) parts.push(label);
+        }
+        column += span;
       });
-      out.push(parts.join(" · "));
-    }
-    return out;
+    });
+    return columns.map(function (parts) { return parts.join(" · "); });
   };
 
   /* ---------------------------------------------------------------------
@@ -151,6 +154,7 @@
   var stampRow = function (tr, labels, columnCount, opts) {
     if (isBand(tr, columnCount)) {
       tr.setAttribute("data-mobile-row", "band");
+      tr.toggleAttribute("data-mobile-blank-band", matches(tr, GROUP_BAND) && /^[–—-]$/.test(text(tr)));
       Array.prototype.forEach.call(tr.cells, function (td) {
         td.setAttribute("data-mobile-role", "band");
         td.removeAttribute("data-mobile-label");
@@ -162,6 +166,9 @@
     tr.setAttribute("data-mobile-row", totalShaped ? "total" : "data");
 
     var col = 0;
+    var summaryLead = Array.from(tr.cells).find(function (td) {
+      return td.dataset.reportSummary === "lead";
+    });
 
     Array.prototype.forEach.call(tr.cells, function (td, index) {
       var startCol = col;
@@ -190,7 +197,7 @@
 
       // The identifying cell of a data row heads the card — this is what makes
       // a stack of cards scannable rather than a wall of label/value pairs.
-      if (!totalShaped && span === 1 && startCol === opts.leadColumn) {
+      if (td === summaryLead || (!summaryLead && !totalShaped && span === 1 && startCol === opts.leadColumn)) {
         td.setAttribute("data-mobile-role", "lead");
         td.setAttribute("data-mobile-label", label);
         return;
@@ -204,6 +211,20 @@
         td.removeAttribute("data-mobile-span");
       }
     });
+
+    if (summaryLead && !summaryLead.querySelector("[data-mobile-row-toggle]")) {
+      var toggle = document.createElement("button");
+      toggle.className = "hidden rounded-lg border border-slate-200 bg-slate-50 text-accent";
+      toggle.type = "button";
+      toggle.setAttribute("data-mobile-row-toggle", detailsLabel);
+      toggle.setAttribute("aria-label", detailsLabel);
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.addEventListener("click", function () {
+        toggle.setAttribute("aria-expanded", String(tr.toggleAttribute("data-mobile-row-expanded")));
+      });
+      summaryLead.prepend(toggle);
+      tr.setAttribute("data-mobile-row-summary", "");
+    }
   };
 
   var stampTable = function (table) {
@@ -245,54 +266,88 @@
 
   // The wrapper's overflow-x-auto (and the scroll-shadow gradient painted on it
   // by the mobile stylesheet) would clip and streak the cards.
-  var markWrapper = function (table) {
+  var findWrapper = function (table) {
     var node = table.parentElement;
     while (node && node !== document.body) {
       var style = window.getComputedStyle(node);
-      if (style.overflowX === "auto" || style.overflowX === "scroll") {
-        node.setAttribute("data-mobile-report-wrap", "");
-        return;
+      if (node.hasAttribute("data-mobile-report-wrap") || style.overflowX === "auto" || style.overflowX === "scroll") {
+        return node;
       }
       node = node.parentElement;
     }
   };
 
+  var applyLayout = function (layout) {
+    var scroll = phone.matches && layout.showTable;
+    var cards = mq.matches && !scroll;
+    layout.tables.forEach(function (table) {
+      if (cards) stampTable(table);
+      table.toggleAttribute("data-mobile-report-card", cards);
+    });
+    if (layout.wrapper) {
+      layout.wrapper.toggleAttribute("data-mobile-report-wrap", cards);
+      layout.wrapper.toggleAttribute("data-mobile-report-scroll", scroll);
+      if (layout.ownsTabIndex) {
+        if (scroll) layout.wrapper.tabIndex = 0;
+        else layout.wrapper.removeAttribute("tabindex");
+      }
+    }
+    if (layout.toggle) layout.toggle.setAttribute("aria-pressed", String(scroll));
+  };
+
   var enhance = function (table) {
-    if (table.hasAttribute("data-mobile-report-observed")) return;
+    if (layouts.has(table)) return layouts.get(table);
     table.setAttribute("data-mobile-report-observed", "");
-    markWrapper(table);
+    var wrapper = findWrapper(table);
+    var layout = (wrapper && wrapperLayouts.get(wrapper)) || { wrapper: wrapper, tables: [], showTable: false };
+    if (wrapper) wrapperLayouts.set(wrapper, layout);
+    layout.tables.push(table);
+    layouts.set(table, layout);
+
+    if (!layout.toggle && wrapper && table.tHead && table.closest("[data-report-page]")) {
+      var toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "hidden cursor-pointer rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-accent";
+      toggle.textContent = tableViewLabel;
+      toggle.setAttribute("data-mobile-report-toggle", "");
+      wrapper.before(toggle);
+      layout.toggle = toggle;
+      layout.ownsTabIndex = !wrapper.hasAttribute("tabindex");
+      toggle.addEventListener("click", function () {
+        layout.showTable = !layout.showTable;
+        applyLayout(layout);
+      });
+    }
 
     // The sorter reorders whole rows and the paging control hides them; neither
     // rebuilds cells, so a childList observer on the bodies is enough to catch
     // any report that does re-render its rows.
     var observer = new MutationObserver(function () {
-      if (mq.matches) stampTable(table);
+      if (table.hasAttribute("data-mobile-report-card")) stampTable(table);
     });
     var bodies = table.tBodies ? Array.prototype.slice.call(table.tBodies) : [];
     bodies.forEach(function (tbody) {
       observer.observe(tbody, { childList: true, subtree: false });
     });
+    return layout;
   };
 
   var apply = function () {
     var tables = document.querySelectorAll(TABLE_SELECTOR);
-    if (!tables.length) return;
+    var updates = new Set();
     Array.prototype.forEach.call(tables, function (table) {
       if (matches(table, EXCLUDED)) return;
-      enhance(table);
-      if (mq.matches) {
-        stampTable(table);
-        table.setAttribute("data-mobile-report-card", "");
-      } else {
-        table.removeAttribute("data-mobile-report-card");
-      }
+      updates.add(enhance(table));
     });
+    updates.forEach(applyLayout);
   };
 
   var start = function () {
     apply();
     if (typeof mq.addEventListener === "function") mq.addEventListener("change", apply);
     else if (typeof mq.addListener === "function") mq.addListener(apply);
+    if (typeof phone.addEventListener === "function") phone.addEventListener("change", apply);
+    else if (typeof phone.addListener === "function") phone.addListener(apply);
   };
 
   if (document.readyState === "loading") {

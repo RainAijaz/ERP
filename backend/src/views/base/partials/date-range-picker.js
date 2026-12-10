@@ -159,6 +159,45 @@
       1,
     );
     let rangeCursorMonth2 = addMonths(rangeCursorMonth1, 1);
+    const phone = window.matchMedia("(max-width: 767px)");
+    const mobileDates = new Map();
+
+    const showMobileCalendar = (bound) => {
+      if (!mobileDates.size) return;
+      dateRangePanel.dataset.mobileDateBound = bound;
+      mobileDates.forEach(({ button }, key) => {
+        button.setAttribute("aria-pressed", String(key === bound));
+      });
+    };
+
+    if (dateRangeMonth1Grid && dateRangeMonth2Grid && dateRangeFromDisplay && dateRangeToDisplay) {
+      const startCalendar = dateRangeMonth1Grid.parentElement;
+      const endCalendar = dateRangeMonth2Grid.parentElement;
+      const dates = dateRangeFromDisplay.parentElement.parentElement;
+      const tabs = document.createElement("div");
+      tabs.className = "hidden";
+      tabs.setAttribute("data-mobile-date-tabs", "");
+      dates.before(tabs);
+      dates.setAttribute("data-mobile-date-original", "");
+      startCalendar.dataset.mobileDateCalendar = "from";
+      endCalendar.dataset.mobileDateCalendar = "to";
+      [
+        ["from", dateRangeFromDisplay],
+        ["to", dateRangeToDisplay],
+      ].forEach(([bound, display]) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "rounded-lg border border-slate-200 bg-slate-50 text-slate-700";
+        const label = document.createElement("span");
+        label.textContent = display.previousElementSibling?.textContent.trim() || "";
+        const value = document.createElement("strong");
+        value.dir = "ltr";
+        button.append(label, value);
+        button.addEventListener("click", () => showMobileCalendar(bound));
+        tabs.append(button);
+        mobileDates.set(bound, { button, value });
+      });
+    }
 
     const syncDateRangeDisplay = () => {
       const from = String(fromDateHidden.value || "").trim();
@@ -180,6 +219,10 @@
           : "-";
       const from = rangeStart ? toDisplayShortFromDate(rangeStart) : "";
       const to = rangeEnd ? toDisplayShortFromDate(rangeEnd) : "";
+      if (mobileDates.size) {
+        mobileDates.get("from").value.textContent = from || "–";
+        mobileDates.get("to").value.textContent = to || "–";
+      }
       dateRangeInput.value = from && to ? `${from} - ${to}` : "";
       if (dateRangeCaption) {
         if (rangeStart && rangeEnd)
@@ -361,8 +404,13 @@
       return { ok: true };
     };
 
-    const closeDateRangePanel = () => {
+    let rangeOpener = null;
+    dateRangeToggle?.setAttribute("aria-expanded", "false");
+
+    const closeDateRangePanel = (restoreFocus = false) => {
       dateRangePanel.classList.add("hidden");
+      dateRangeToggle?.setAttribute("aria-expanded", "false");
+      if (restoreFocus) rangeOpener?.focus();
     };
 
     const isClickInsideDateRange = (event) => {
@@ -387,6 +435,7 @@
       dateRangePanel.style.right = "auto";
       dateRangePanel.style.top = "";
       dateRangePanel.style.bottom = "";
+      if (window.getComputedStyle(dateRangePanel).position === "fixed") return;
       const panelRect = dateRangePanel.getBoundingClientRect();
       const wrapRect = dateRangeWrap.getBoundingClientRect();
       const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
@@ -410,7 +459,8 @@
       }
     };
 
-    const openDateRangePanel = () => {
+    const openDateRangePanel = (opener) => {
+      rangeOpener = opener;
       openedFromIso = String(fromDateHidden.value || "").trim();
       openedToIso = String(toDateHidden.value || "").trim();
       rangeStart = toDateObj(openedFromIso);
@@ -424,14 +474,21 @@
         : addMonths(baseMonth, 1);
       renderCalendars();
       dateRangePanel.classList.remove("hidden");
+      showMobileCalendar("from");
+      dateRangePanel.scrollTop = 0;
+      dateRangeToggle?.setAttribute("aria-expanded", "true");
       positionDateRangePanel();
     };
 
     dateRangeInput.addEventListener("click", () => {
-      if (dateRangePanel.classList.contains("hidden")) openDateRangePanel();
+      if (dateRangePanel.classList.contains("hidden")) openDateRangePanel(dateRangeInput);
     });
     dateRangeToggle?.addEventListener("click", () => {
-      if (dateRangePanel.classList.contains("hidden")) openDateRangePanel();
+      if (dateRangePanel.classList.contains("hidden")) openDateRangePanel(dateRangeToggle);
+      else {
+        restoreOpenedRange();
+        closeDateRangePanel(true);
+      }
     });
     dateRangeMonth1PrevBtn?.addEventListener("click", () => {
       rangeCursorMonth1 = addMonths(rangeCursorMonth1, -1);
@@ -456,6 +513,10 @@
       if (!(button instanceof HTMLButtonElement) || button.disabled) return;
       event.stopPropagation();
       handleDateSelection("from", String(button.dataset.iso || ""));
+      if (phone.matches && mobileDates.get("to")?.button.offsetWidth) {
+        showMobileCalendar("to");
+        mobileDates.get("to").button.focus();
+      }
     });
     dateRangeMonth2Grid?.addEventListener("click", (event) => {
       const target = event.target;
@@ -473,11 +534,17 @@
         showError(invalidDateRangeMessage);
         return;
       }
-      closeDateRangePanel();
+      closeDateRangePanel(true);
     });
     dateRangeCancelBtn?.addEventListener("click", () => {
       restoreOpenedRange();
-      closeDateRangePanel();
+      closeDateRangePanel(true);
+    });
+    dateRangeWrap?.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || dateRangePanel.classList.contains("hidden")) return;
+      event.preventDefault();
+      restoreOpenedRange();
+      closeDateRangePanel(true);
     });
     document.addEventListener("click", (event) => {
       if (!dateRangeWrap || dateRangePanel.classList.contains("hidden")) return;

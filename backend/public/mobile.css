@@ -1,0 +1,313 @@
+/* Loaded last on phones. The shared desktop and print styles remain separate. */
+header:has([data-workspace-toolbar]) {
+  position: relative;
+}
+
+[data-workspace-toolbar] {
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+
+[data-workspace-toolbar] :is(label[for="nav-toggle"], button[data-workspace-control]),
+[data-workspace-language] a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+}
+
+[data-workspace-tools] [data-workspace-branch] {
+  flex: 1 1 100%;
+  min-inline-size: 0;
+}
+
+[data-workspace-branch] > [data-workspace-control] {
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  min-inline-size: 0;
+}
+
+[data-workspace-branch] [data-searchable-wrapper] {
+  flex: 1;
+  min-inline-size: 0;
+  max-inline-size: none;
+}
+
+[data-primary-navigation] {
+  max-block-size: 65dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+[data-primary-navigation] :is(button, a) {
+  min-block-size: 2.75rem;
+}
+
+main[data-report-page],
+main:has(> [data-dashboard-page]) {
+  padding-inline: 0.625rem;
+  padding-block-start: 0.875rem;
+}
+
+[data-dashboard-page] > section + section {
+  margin-block-start: 0.875rem;
+}
+
+[data-dashboard-intro] {
+  display: none;
+}
+
+[data-dashboard-links] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: 0.5rem;
+  margin-block-start: 0.875rem;
+}
+
+[data-dashboard-links] a,
+[data-dashboard-period] a {
+  display: grid;
+  place-items: center;
+  min-block-size: 2.75rem;
+  padding: 0.25rem 0.5rem;
+  text-align: center;
+}
+
+[data-dashboard-period] {
+  align-self: stretch;
+}
+
+[data-dashboard-period] a {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+[data-kpi-grid] {
+  gap: 0.5rem;
+}
+
+[data-kpi-grid] a {
+  min-inline-size: 0;
+  padding: 0.625rem;
+}
+
+[data-kpi-grid] [data-kpi-label] {
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+[data-kpi-value] {
+  font-size: clamp(1rem, 4.7vw, 1.375rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+[data-kpi-collapsible]:not([data-kpi-expanded]) [data-kpi-extra] {
+  display: none;
+}
+
+[data-kpi-collapsible] [data-kpi-toggle] {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  margin-block-start: 0.5rem;
+}
+
+[data-analytics] > .grid,
+[data-analytics] article {
+  padding: 0.625rem;
+}
+
+[data-analytics] article :is(a, button),
+[data-dashboard-page] [data-mobile-collapsible] > summary {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+}
+
+[data-dashboard-page] [data-mobile-collapsible] > summary {
+  display: flex;
+}
+
+/* Keep report actions reachable even when captions or translations wrap. */
+[data-report-page] [data-report-controls],
+[data-report-page] [data-table-controls],
+[data-report-page] form :has(> button[type="submit"]):has(> a) {
+  flex-wrap: wrap;
+}
+
+[data-report-page] :is(
+  [data-advanced-filter-toggle], [data-download-button], [data-download-report],
+  [data-print-button], [data-print-report], [data-prev-page], [data-next-page],
+  [data-mobile-report-toggle], form button[type="submit"], form a[href]
+) {
+  min-block-size: 2.75rem;
+}
+
+[data-report-page] :is([data-search-input], [data-searchable-wrapper] input:not([type="hidden"])) {
+  font-size: 1rem;
+}
+
+[data-report-page] form label:has(input:is([type="radio"], [type="checkbox"])) {
+  min-block-size: 2.75rem;
+}
+
+[data-report-page] [data-mobile-report-toggle] {
+  display: inline-flex;
+  align-items: center;
+  margin-block: 0.375rem;
+}
+
+[data-report-page] [data-mobile-report-toggle][aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+[data-report-page] [data-mobile-report-scroll] {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+[data-report-page] [data-mobile-report-scroll] th[data-sortable]::after {
+  opacity: 0.65;
+}
+
+[data-mobile-report-card] :is(tbody, tfoot) tr {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 0.625rem;
+}
+
+[data-mobile-report-card] tr[data-mobile-row-summary]:not([data-mobile-row-expanded]) > td:not([data-report-summary]) {
+  display: none !important;
+}
+
+[data-mobile-report-card] tr[data-mobile-row-summary] td[data-report-summary="lead"] {
+  position: relative;
+  padding-inline-end: 5.5rem !important;
+  min-block-size: 2.75rem;
+}
+
+[data-mobile-report-card] [data-mobile-row-toggle] {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  min-block-size: 2.75rem;
+  max-inline-size: 5rem;
+  padding-inline: 0.5rem;
+  font-size: 0.75rem;
+}
+
+[data-mobile-report-card] [data-mobile-row-toggle]::before {
+  content: attr(data-mobile-row-toggle);
+}
+
+[data-mobile-report-card] [data-mobile-row-toggle][aria-expanded="true"] {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+[data-report-page] [data-mobile-report-card] tr[data-mobile-row-summary] {
+  padding-block: 0.875rem;
+  row-gap: 0.625rem;
+}
+
+[data-mobile-report-card] tr[data-mobile-blank-band] {
+  display: none;
+}
+
+[data-report-page] [data-mobile-report-card] td:is([data-mobile-role="field"], [data-mobile-role="lead"])::before,
+[data-dashboard-page] [data-mobile-report-card] td:is([data-mobile-role="field"], [data-mobile-role="lead"])::before {
+  font-size: 0.75rem;
+  letter-spacing: normal;
+  opacity: 0.85;
+}
+
+html[lang="ur"] [data-mobile-report-card] td[data-mobile-label]::before {
+  font-size: 0.875rem;
+}
+
+/* Date ranges open within the screen rather than following the filter's position. */
+[data-report-page] [data-date-range-panel] {
+  position: fixed;
+  inset: auto 0.5rem max(0.5rem, env(safe-area-inset-bottom)) !important;
+  z-index: 70;
+  inline-size: auto !important;
+  max-block-size: calc(100dvh - 1rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+}
+
+[data-report-page] [data-date-range-toggle] {
+  inset-inline: auto 0;
+  justify-content: center;
+  inline-size: 2.75rem;
+}
+
+[data-report-page] [data-date-range-input] {
+  min-block-size: 2.75rem;
+  padding-inline: 0.75rem 2.75rem;
+  font-size: 1rem;
+}
+
+[data-report-page] [data-date-range-panel] :is([data-iso], [data-date-range-month-1-grid] > span, [data-date-range-month-2-grid] > span) {
+  inline-size: 100%;
+  min-block-size: 2.25rem;
+}
+
+[data-report-page] [data-date-range-panel] button:not([data-iso]) {
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+}
+
+[data-report-page] [data-date-range-panel] > div:last-child:has([data-date-range-apply]) {
+  position: sticky;
+  inset-block-end: 0;
+  padding-block: 0.25rem;
+  background-color: inherit;
+}
+
+[data-date-range-panel][data-mobile-date-bound] [data-mobile-date-tabs] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+[data-mobile-date-tabs] button {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-block-size: 3.25rem;
+  padding: 0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+[data-mobile-date-tabs] button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+[data-mobile-date-tabs] strong,
+[data-mobile-date-calendar] button[data-iso] {
+  font-family: system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+html[lang="ur"] body [data-mobile-date-tabs] button span,
+html[lang="ur"] body [data-mobile-date-calendar] :is(button[data-iso], .grid > span) {
+  line-height: 1.5;
+}
+
+[data-date-range-panel] [data-mobile-date-calendar] :is([data-iso], [data-date-range-month-1-grid] > span, [data-date-range-month-2-grid] > span) {
+  min-block-size: 2.125rem;
+}
+
+[data-date-range-panel][data-mobile-date-bound] :is([data-mobile-date-original], [data-date-range-caption]),
+[data-mobile-date-bound="from"] [data-mobile-date-calendar="to"],
+[data-mobile-date-bound="to"] [data-mobile-date-calendar="from"],
+[data-date-range-panel][data-mobile-date-bound] :has(> [data-mobile-date-calendar]) > :not([data-mobile-date-calendar]) {
+  display: none;
+}
+
+[data-date-range-panel][data-mobile-date-bound] :has(> [data-mobile-date-calendar]) {
+  grid-template-columns: minmax(0, 1fr);
+}

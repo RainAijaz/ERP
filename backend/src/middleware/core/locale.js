@@ -41,6 +41,9 @@ const translations = {
     screen: "Screen",
     navigate: "Navigate",
     navigation: "Navigation",
+    report_table_view: "Table view",
+    dashboard_more_metrics: "More metrics",
+    dashboard_fewer_metrics: "Fewer metrics",
     menu: "Menu",
     toggle_theme: "Switch light or dark appearance",
     voucher: "Voucher",
@@ -2345,6 +2348,9 @@ translations.ur = {
   screen: "اسکرین",
   navigate: "نیویگیٹ",
   navigation: "نیویگیشن",
+  report_table_view: "جدول کی صورت میں دیکھیں",
+  dashboard_more_metrics: "مزید اعداد و شمار",
+  dashboard_fewer_metrics: "کم اعداد و شمار",
   menu: "مینو",
   toggle_theme: "روشن یا تاریک انداز تبدیل کریں",
   voucher: "واؤچر",
@@ -5261,6 +5267,7 @@ const formatNumberDisplay = (value, options = {}) => {
   }
   const rounded =
     decimals === null ? numeric : Number(numeric.toFixed(decimals));
+  if (options.grouping) return rounded.toLocaleString("en-PK", { maximumFractionDigits: decimals ?? 20 });
   return trimTrailingZeros(String(rounded));
 };
 

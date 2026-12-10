@@ -70,6 +70,7 @@
     // silently skipped by this whole partial and had no print/export at all.
     const REPORT_PATH_ROOTS = ["/reports/", "/master-data/bom/reports/"];
     if (!REPORT_PATH_ROOTS.some((root) => path.startsWith(root))) return;
+    document.querySelector("main")?.setAttribute("data-report-page", "");
 
     const REPORT_SCOPE_BY_PATH = [
       ["/master-data/bom/reports/readiness", "master_data.bom.reports.readiness"],
