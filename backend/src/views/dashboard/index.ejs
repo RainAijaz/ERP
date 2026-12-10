@@ -193,7 +193,7 @@
   };
 %>
 
-<div class="mx-auto w-full max-w-7xl space-y-6">
+<div class="mx-auto w-full max-w-7xl space-y-6" data-dashboard-page>
   <!-- ===== Header ===== -->
   <section class="rounded-3xl border border-slate-200 bg-white/95 p-4 shadow-xl sm:p-8">
     <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -207,6 +207,17 @@
         </span>
       <% } %>
     </div>
+
+    <% if (isAdminUser && (chartDefs.length || branchRows.length)) { %>
+      <nav class="hidden" data-dashboard-links aria-label="<%= t('dashboard') %>">
+        <% if (branchRows.length) { %>
+          <a href="#dashboard-branches" class="rounded-lg border border-slate-200 bg-slate-50 text-sm font-semibold text-accent"><%= t("branch_performance") %></a>
+        <% } %>
+        <% if (chartDefs.length) { %>
+          <a href="#dashboard-analytics" class="rounded-lg border border-slate-200 bg-slate-50 text-sm font-semibold text-accent"><%= t("business_analytics") %></a>
+        <% } %>
+      </nav>
+    <% } %>
 
     <% if (isAdminUser) { %>
       <div class="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -375,7 +386,7 @@
       const soft = "text-slate-500";
       const lead = "font-semibold text-slate-900";
     %>
-    <section class="rounded-2xl border border-slate-200 bg-white/95 shadow-md">
+    <section id="dashboard-branches" class="rounded-2xl border border-slate-200 bg-white/95 shadow-md">
       <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
         <h3 class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-700"><%= t("branch_performance") %></h3>
       </div>
@@ -450,6 +461,7 @@
   <!-- ===== SECTION 3: Business Analytics (admin only) ===== -->
   <% if (isAdminUser && chartDefs.length) { %>
     <section
+      id="dashboard-analytics"
       class="rounded-2xl border border-slate-200 bg-white/95 shadow-md"
       data-analytics
       data-analytics-endpoint="/dashboard/analytics"
@@ -511,7 +523,7 @@
         <h3 class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-700"><%= t("recent_vouchers") %></h3>
       </div>
       <div class="overflow-x-auto">
-        <table class="min-w-full text-sm">
+        <table class="min-w-full text-sm" data-mobile-report>
           <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-widest text-slate-500">
             <tr>
               <th class="px-4 py-3 text-left"><%= t("voucher_no") %></th>

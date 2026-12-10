@@ -361,8 +361,13 @@
       return { ok: true };
     };
 
-    const closeDateRangePanel = () => {
+    let rangeOpener = null;
+    dateRangeToggle?.setAttribute("aria-expanded", "false");
+
+    const closeDateRangePanel = (restoreFocus = false) => {
       dateRangePanel.classList.add("hidden");
+      dateRangeToggle?.setAttribute("aria-expanded", "false");
+      if (restoreFocus) rangeOpener?.focus();
     };
 
     const isClickInsideDateRange = (event) => {
@@ -387,6 +392,7 @@
       dateRangePanel.style.right = "auto";
       dateRangePanel.style.top = "";
       dateRangePanel.style.bottom = "";
+      if (window.getComputedStyle(dateRangePanel).position === "fixed") return;
       const panelRect = dateRangePanel.getBoundingClientRect();
       const wrapRect = dateRangeWrap.getBoundingClientRect();
       const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
@@ -410,7 +416,8 @@
       }
     };
 
-    const openDateRangePanel = () => {
+    const openDateRangePanel = (opener) => {
+      rangeOpener = opener;
       openedFromIso = String(fromDateHidden.value || "").trim();
       openedToIso = String(toDateHidden.value || "").trim();
       rangeStart = toDateObj(openedFromIso);
@@ -424,14 +431,20 @@
         : addMonths(baseMonth, 1);
       renderCalendars();
       dateRangePanel.classList.remove("hidden");
+      dateRangePanel.scrollTop = 0;
+      dateRangeToggle?.setAttribute("aria-expanded", "true");
       positionDateRangePanel();
     };
 
     dateRangeInput.addEventListener("click", () => {
-      if (dateRangePanel.classList.contains("hidden")) openDateRangePanel();
+      if (dateRangePanel.classList.contains("hidden")) openDateRangePanel(dateRangeInput);
     });
     dateRangeToggle?.addEventListener("click", () => {
-      if (dateRangePanel.classList.contains("hidden")) openDateRangePanel();
+      if (dateRangePanel.classList.contains("hidden")) openDateRangePanel(dateRangeToggle);
+      else {
+        restoreOpenedRange();
+        closeDateRangePanel(true);
+      }
     });
     dateRangeMonth1PrevBtn?.addEventListener("click", () => {
       rangeCursorMonth1 = addMonths(rangeCursorMonth1, -1);
@@ -473,11 +486,17 @@
         showError(invalidDateRangeMessage);
         return;
       }
-      closeDateRangePanel();
+      closeDateRangePanel(true);
     });
     dateRangeCancelBtn?.addEventListener("click", () => {
       restoreOpenedRange();
-      closeDateRangePanel();
+      closeDateRangePanel(true);
+    });
+    dateRangeWrap?.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || dateRangePanel.classList.contains("hidden")) return;
+      event.preventDefault();
+      restoreOpenedRange();
+      closeDateRangePanel(true);
     });
     document.addEventListener("click", (event) => {
       if (!dateRangeWrap || dateRangePanel.classList.contains("hidden")) return;
