@@ -1146,9 +1146,10 @@
       departmentRateHost.innerHTML = `<div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="<%= t("bom_tab_labour") %>">${tabs}</div>
         <div class="rounded-xl border border-slate-200 p-3" data-bom-rate-dept="${esc(departmentRateOpenDeptId)}">
           <h3 class="mb-3 text-sm font-semibold text-slate-700">${esc(deptName)}</h3>
-          <div data-bom-rate-table-wrap data-searchable-boundary><table data-bom-rate-table class="w-full table-fixed text-sm"><thead class="bg-slate-50 text-xs font-semibold uppercase tracking-[0.1em] text-slate-500"><tr><th class="px-3 py-2 text-left" style="width:38%"><%= t("sku") %></th><th class="px-3 py-2 text-left" style="width:38%"><%= t("rate_type") %></th><th class="px-3 py-2 text-left" style="width:24%"><%= t("bom_labour_col_rate") %></th></tr></thead><tbody>${rows}</tbody></table></div>
+          <div data-bom-rate-table-wrap data-searchable-boundary><table data-bom-rate-table data-mobile-report class="w-full table-fixed text-sm"><thead class="bg-slate-50 text-xs font-semibold uppercase tracking-[0.1em] text-slate-500"><tr><th class="px-3 py-2 text-left" style="width:38%"><%= t("sku") %></th><th class="px-3 py-2 text-left" style="width:38%"><%= t("rate_type") %></th><th class="px-3 py-2 text-left" style="width:24%"><%= t("bom_labour_col_rate") %></th></tr></thead><tbody>${rows}</tbody></table></div>
         </div>`;
       if (typeof window.initSearchableSelects === "function") window.initSearchableSelects(departmentRateHost);
+      window.erpReportMobileTables?.refresh(departmentRateHost);
     };
     const loadDepartmentRatesForItem = async () => {
       const itemId = String(headerItemSelect?.value || "").trim();

@@ -93,7 +93,9 @@
     { show: canReturnables,       href: "/reports/returnables/vendor-performance", label: t("overdue_returnables"), value: fmt(kpis.overdueReturnables), tone: "rose",  icon: "warn" },
     { show: canApprovals,         href: "#alerts-panel",                          label: t("critical_alerts"),     value: fmt(kpis.criticalAlerts),  tone: "rose",    icon: "bolt" },
   ].filter((c) => c.show);
-  const mobileKpis = new Set(kpiCards.filter((card, index) => index < 3 || card.icon === "wallet"));
+  const preferredKpis = kpiCards.filter((card) => card.icon === "cash" || card.icon === "wallet");
+  const otherKpis = kpiCards.filter((card) => !preferredKpis.includes(card));
+  const primaryKpis = new Set([...preferredKpis, ...otherKpis].slice(0, 2));
 
   // ---- Order pipeline cards ----------------------------------------------
   // Commitments, NOT revenue. Rendered as their own band below the KPI grid so
@@ -167,6 +169,10 @@
     { id: "receivablesVsPayables", show: canCustomerBalances || canSupplierBalances, title: t("receivables_vs_payables"), href: canCustomerBalances ? "/reports/sales/customer-balances" : "/reports/purchases/supplier-balances", snapshot: true },
   ].filter((c) => c.show);
 
+  const featuredChart = chartDefs.find((chart) => chart.id === "salesVsPurchase") || chartDefs[0];
+  const additionalCharts = chartDefs.filter((chart) => chart !== featuredChart);
+  const showBranchPerformance = isAdminUser && (branchRows.length || branchBreakdown?.unavailable);
+
   // Strings the client-side chart renderer needs.
   const chartI18n = {
     loading: t("loading"),
@@ -194,35 +200,43 @@
   };
 %>
 
-<div class="mx-auto w-full max-w-7xl space-y-6" data-dashboard-page>
-  <!-- ===== Header ===== -->
-  <section class="rounded-3xl border border-slate-200 bg-white/95 p-4 shadow-xl sm:p-8">
-    <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-      <div class="space-y-2">
-        <h1 class="text-2xl font-display text-ink sm:text-3xl"><%= t("dashboard") %></h1>
-        <p class="text-sm text-muted" data-dashboard-intro><%= t("welcome") %></p>
-      </div>
-      <% if (typeof branchName !== "undefined" && branchName) { %>
-        <span class="inline-flex items-center gap-2 self-start rounded-full border border-slate-200 bg-slate-50 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-slate-600">
-          <%= isAdminUser ? t("all_branches") : branchName %>
-        </span>
+<div class="mx-auto w-full max-w-7xl space-y-6" data-dashboard-page<% if (isAdminUser && featuredChart) { %>
+  data-analytics data-analytics-endpoint="/dashboard/analytics"
+  data-range-from="<%= dashboardPeriod.month.from %>" data-range-to="<%= dashboardPeriod.month.to %>"
+  data-locale="<%= locale %>" data-i18n='<%= JSON.stringify(chartI18n) %>'<% } %>>
+  <header class="flex items-start justify-between gap-3 px-2">
+    <div class="min-w-0">
+      <h1 class="text-3xl font-bold text-ink"><%= t("dashboard") %></h1>
+      <% if (isAdminUser || (typeof branchName !== "undefined" && branchName)) { %>
+        <p class="mt-1 text-sm text-muted"><%= isAdminUser ? t("all_branches") : branchName %></p>
       <% } %>
     </div>
-
-    <% if (isAdminUser && (chartDefs.length || branchRows.length)) { %>
-      <nav class="hidden" data-dashboard-links aria-label="<%= t('dashboard') %>">
-        <% if (branchRows.length) { %>
-          <a href="#dashboard-branches" class="rounded-lg border border-slate-200 bg-slate-50 text-sm font-semibold text-accent"><%= t("branch_performance") %></a>
-        <% } %>
-        <% if (chartDefs.length) { %>
-          <a href="#dashboard-analytics" class="rounded-lg border border-slate-200 bg-slate-50 text-sm font-semibold text-accent"><%= t("business_analytics") %></a>
-        <% } %>
-      </nav>
+    <% if (showBranchPerformance || (isAdminUser && additionalCharts.length)) { %>
+      <details class="relative shrink-0" data-dashboard-sections>
+        <summary class="flex cursor-pointer list-none items-center gap-2 py-3 text-sm font-semibold text-accent">
+          <%= t("dashboard_sections") %>
+          <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
+        </summary>
+        <nav class="absolute top-full z-20 w-44 rounded-xl border border-slate-200 bg-white p-2 shadow-md" style="inset-inline-end: 0" aria-label="<%= t('dashboard_sections') %>">
+          <a href="#dashboard-overview" class="block rounded-lg px-3 py-3 text-sm font-semibold text-accent hover:bg-slate-50"><%= t("dashboard_business_overview") %></a>
+          <% if (showBranchPerformance) { %>
+            <a href="#dashboard-branches" class="block rounded-lg px-3 py-3 text-sm font-semibold text-accent hover:bg-slate-50"><%= t("branch_performance") %></a>
+          <% } %>
+          <% if (additionalCharts.length) { %>
+            <a href="#dashboard-analytics" class="block rounded-lg px-3 py-3 text-sm font-semibold text-accent hover:bg-slate-50"><%= t("business_analytics") %></a>
+          <% } %>
+        </nav>
+      </details>
     <% } %>
+  </header>
 
+  <section id="dashboard-overview" tabindex="-1" class="scroll-mt-24">
     <% if (isAdminUser) { %>
-      <div class="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p class="text-xs text-slate-500"><%= t(rollingPeriod ? "dashboard_period_rolling_note" : "dashboard_period_calendar_note") %></p>
+      <div class="mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div class="px-2">
+          <h2 class="text-xl font-bold text-ink"><%= t("dashboard_business_overview") %></h2>
+          <p class="mt-1 text-xs text-slate-500"><%= t(rollingPeriod ? "dashboard_period_rolling_note" : "dashboard_period_calendar_note") %></p>
+        </div>
         <nav class="inline-flex self-start rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold" aria-label="<%= t('dashboard_period') %>" data-dashboard-period>
           <% ["rolling", "calendar"].forEach((mode) => { const active = dashboardPeriod.mode === mode; %>
             <a href="?periodMode=<%= mode %>" data-period-mode="<%= mode %>"<% if (active) { %> aria-current="page"<% } %> class="rounded-md px-3 py-1.5 transition <%= active ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700' %>"><%= t(mode === "rolling" ? "dashboard_rolling_period" : "dashboard_calendar_period") %></a>
@@ -233,9 +247,9 @@
 
     <!-- ===== SECTION 1: Executive KPI cards (admin only) ===== -->
     <% if (isAdminUser && (kpiCards.length || pipelineCards.length)) { %>
-      <div class="mt-6" data-kpi-scope>
+      <div data-kpi-scope>
         <div id="dashboard-metrics">
-        <%- include("../base/partials/kpi-card-grid", { cards: kpiCards, TONES, NOT_TRACKED, svg, mobileKpis }) %>
+        <%- include("../base/partials/kpi-card-grid", { cards: kpiCards, TONES, NOT_TRACKED, svg, mobileKpis: primaryKpis }) %>
 
         <%# Order Pipeline — commitments, kept separate from revenue. %>
         <% if (pipelineCards.length) { %>
@@ -249,9 +263,16 @@
           </div>
         <% } %>
         </div>
-        <% if (kpiCards.length > mobileKpis.size || pipelineCards.length) { %>
+        <% if (kpiCards.length > primaryKpis.size || pipelineCards.length) { %>
           <button type="button" class="hidden rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-accent" data-kpi-toggle data-expanded-label="<%= t('dashboard_fewer_metrics') %>" aria-controls="dashboard-metrics" aria-expanded="false"><%= t("dashboard_more_metrics") %></button>
         <% } %>
+      </div>
+    <% } %>
+
+    <% if (isAdminUser && featuredChart) { %>
+      <div class="mt-4" data-dashboard-featured-chart>
+        <%- include("./chart-card", { c: featuredChart, dashboardPeriod, chartI18n }) %>
+        <button type="button" hidden data-analytics-retry class="mt-2 hidden rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-accent"><%= t("dashboard_retry") %></button>
       </div>
     <% } %>
 
@@ -279,6 +300,110 @@
       </div>
     <% } %>
   </section>
+
+  <!-- ===== Branch Performance (admin only, consolidated dashboard breakdown) ===== -->
+  <% if (isAdminUser && branchBreakdown?.unavailable) { %>
+    <section id="dashboard-branches" tabindex="-1" class="scroll-mt-24 rounded-2xl border border-slate-200 bg-white/95 p-4 shadow-md" role="status">
+      <h3 class="text-sm font-semibold text-slate-700"><%= t("branch_performance") %></h3>
+      <p class="mt-3 text-sm text-slate-500"><%= t("generic_error") %></p>
+    </section>
+  <% } else if (isAdminUser && branchRows.length) { %>
+    <%
+      // Eleven figures per row, several of them eight digits wide. Ungrouped,
+      // telling 1207004 from 12007004 means counting zeros, so this table (and
+      // only this table — formatNumberDisplay never groups) adds separators.
+      const branchNum = (v, decimals) => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return formatNumberDisplay(v, { decimals, fallback: "0" });
+        return n.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: decimals });
+      };
+      const cash = (v) => branchNum(v, 0);
+      const qty = (v) => branchNum(v, 1);
+
+      // Colour and weight are the only grouping devices left in the body: a rule
+      // between the three column bands, bold for the figure each band exists to
+      // report, muted for the ones that only give it context, and one accent
+      // (teal) reserved for orders so a commitment can never read as revenue.
+      // Logical properties throughout (border-s / text-end): under Urdu the page
+      // is dir="rtl", where a physical left-edge border would draw the band rule
+      // one column inside the band instead of on its leading edge.
+      const grp = "border-s border-slate-200";
+      const cell = "whitespace-nowrap px-3 py-2.5 text-end tabular-nums";
+      const footCell = "whitespace-nowrap px-3 py-3 text-end tabular-nums";
+      const soft = "text-slate-500";
+      const lead = "font-semibold text-slate-900";
+    %>
+    <section id="dashboard-branches" tabindex="-1" class="scroll-mt-24">
+      <h2 class="mb-3 px-2 text-xl font-bold text-ink"><%= t("branch_performance") %></h2>
+      <div class="rounded-2xl border border-slate-200 bg-white/95">
+      <div class="overflow-x-auto">
+        <%# data-mobile-report opts into the stacked-card layer (report-mobile-tables.js):
+            eleven columns are a horizontal scroll with no exit on a phone. It builds
+            each card label from the two header rows, which is why the Branch caption
+            sits in the second row rather than in a rowspan — a short header row is
+            dropped, and every label would collapse to its group name. %>
+        <table class="min-w-full text-sm" data-mobile-report>
+          <thead class="bg-slate-50">
+            <tr class="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              <th class="px-3 pt-3 pb-1"></th>
+              <th colspan="4" class="px-3 pt-3 pb-1 text-center <%= grp %>"><%= t("sales_group") %></th>
+              <th colspan="4" class="px-3 pt-3 pb-1 text-center text-teal-700 <%= grp %>"><%= t("orders_booked") %></th>
+              <th colspan="2" class="px-3 pt-3 pb-1 text-center <%= grp %>"><%= t("outstanding") %></th>
+            </tr>
+            <tr class="border-b border-slate-200 text-xs font-medium text-slate-500">
+              <th class="px-3 pb-2.5 text-start"><%= t("branch") %></th>
+              <th class="px-3 pb-2.5 text-end <%= grp %>"><%= t("today") %></th>
+              <th class="px-3 pb-2.5 text-end"><%= t("yesterday") %></th>
+              <th class="px-3 pb-2.5 text-end text-slate-700"><%= monthCaption %></th>
+              <th class="px-3 pb-2.5 text-end" title="<%= monthCaption %>"><%= t("dozens") %></th>
+              <th class="px-3 pb-2.5 text-end <%= grp %>"><%= t("today") %></th>
+              <th class="px-3 pb-2.5 text-end"><%= t("yesterday") %></th>
+              <th class="px-3 pb-2.5 text-end text-slate-700"><%= monthCaption %></th>
+              <th class="px-3 pb-2.5 text-end" title="<%= t("pending_order_value") %>"><%= t("pending") %></th>
+              <th class="px-3 pb-2.5 text-end text-slate-700 <%= grp %>"><%= t("receivable") %></th>
+              <th class="px-3 pb-2.5 text-end text-slate-700"><%= t("payable") %></th>
+            </tr>
+          </thead>
+          <tbody>
+            <% branchRows.forEach((r) => { %>
+              <tr class="bg-white transition-colors odd:bg-slate-50/30 hover:bg-slate-50">
+                <td class="whitespace-nowrap px-3 py-2.5 font-semibold text-slate-800" data-report-summary="lead"><%= branchLabel(r) %></td>
+                <td class="<%= cell %> <%= soft %> <%= grp %>"><%= cash(r.todaySales) %></td>
+                <td class="<%= cell %> <%= soft %>"><%= cash(r.yesterdaySales) %></td>
+                <td class="<%= cell %> <%= lead %>" data-report-summary><%= cash(r.monthRevenue) %></td>
+                <td class="<%= cell %> text-slate-700"><%= qty(r.dozensMonth) %></td>
+                <td class="<%= cell %> <%= soft %> <%= grp %>"><%= cash(r.ordersBookedToday) %></td>
+                <td class="<%= cell %> <%= soft %>"><%= cash(r.ordersBookedYesterday) %></td>
+                <td class="<%= cell %> font-semibold text-teal-700"><%= cash(r.ordersBookedMonth) %></td>
+                <td class="<%= cell %> text-teal-700"><%= cash(r.pendingOrderValue) %></td>
+                <td class="<%= cell %> <%= lead %> <%= grp %>"><%= cash(r.receivable) %></td>
+                <td class="<%= cell %> <%= lead %>"><%= cash(r.payable) %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+          <% if (branchTotals) { %>
+            <tfoot class="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
+              <tr data-report-total>
+                <td class="whitespace-nowrap px-3 py-3 text-xs uppercase tracking-wide text-slate-500" data-report-summary="lead"><%= t("total") %></td>
+                <td class="<%= footCell %> <%= grp %>"><%= cash(branchTotals.todaySales) %></td>
+                <td class="<%= footCell %>"><%= cash(branchTotals.yesterdaySales) %></td>
+                <td class="<%= footCell %>" data-report-summary><%= cash(branchTotals.monthRevenue) %></td>
+                <td class="<%= footCell %>"><%= qty(branchTotals.dozensMonth) %></td>
+                <td class="<%= footCell %> <%= grp %>"><%= cash(branchTotals.ordersBookedToday) %></td>
+                <td class="<%= footCell %>"><%= cash(branchTotals.ordersBookedYesterday) %></td>
+                <td class="<%= footCell %> text-teal-700"><%= cash(branchTotals.ordersBookedMonth) %></td>
+                <td class="<%= footCell %> text-teal-700"><%= cash(branchTotals.pendingOrderValue) %></td>
+                <td class="<%= footCell %> <%= grp %>"><%= cash(branchTotals.receivable) %></td>
+                <td class="<%= footCell %>"><%= cash(branchTotals.payable) %></td>
+              </tr>
+            </tfoot>
+          <% } %>
+        </table>
+      </div>
+      <p class="border-t border-slate-200 px-5 py-3 text-xs text-slate-400"><%= t("branch_performance_note") %></p>
+      </div>
+    </section>
+  <% } %>
 
   <!-- ===== SECTION 2: Notifications & Alerts (admin only) ===== -->
   <% if (isAdminUser && (alertItems.length || approvals)) { %>
@@ -359,162 +484,18 @@
     </section>
   <% } %>
 
-  <!-- ===== Branch Performance (admin only, consolidated dashboard breakdown) ===== -->
-  <% if (isAdminUser && branchBreakdown?.unavailable) { %>
-    <section class="rounded-2xl border border-slate-200 bg-white/95 p-4 shadow-md" role="status">
-      <h3 class="text-sm font-semibold text-slate-700"><%= t("branch_performance") %></h3>
-      <p class="mt-3 text-sm text-slate-500"><%= t("generic_error") %></p>
-    </section>
-  <% } %>
-  <% if (isAdminUser && branchRows.length) { %>
-    <%
-      // Eleven figures per row, several of them eight digits wide. Ungrouped,
-      // telling 1207004 from 12007004 means counting zeros, so this table (and
-      // only this table — formatNumberDisplay never groups) adds separators.
-      const branchNum = (v, decimals) => {
-        const n = Number(v);
-        if (!Number.isFinite(n)) return formatNumberDisplay(v, { decimals, fallback: "0" });
-        return n.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: decimals });
-      };
-      const cash = (v) => branchNum(v, 0);
-      const qty = (v) => branchNum(v, 1);
-
-      // Colour and weight are the only grouping devices left in the body: a rule
-      // between the three column bands, bold for the figure each band exists to
-      // report, muted for the ones that only give it context, and one accent
-      // (teal) reserved for orders so a commitment can never read as revenue.
-      // Logical properties throughout (border-s / text-end): under Urdu the page
-      // is dir="rtl", where a physical left-edge border would draw the band rule
-      // one column inside the band instead of on its leading edge.
-      const grp = "border-s border-slate-200";
-      const cell = "whitespace-nowrap px-3 py-2.5 text-end tabular-nums";
-      const footCell = "whitespace-nowrap px-3 py-3 text-end tabular-nums";
-      const soft = "text-slate-500";
-      const lead = "font-semibold text-slate-900";
-    %>
-    <section id="dashboard-branches" class="rounded-2xl border border-slate-200 bg-white/95 shadow-md">
-      <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-        <h3 class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-700"><%= t("branch_performance") %></h3>
-      </div>
-      <div class="overflow-x-auto">
-        <%# data-mobile-report opts into the stacked-card layer (report-mobile-tables.js):
-            eleven columns are a horizontal scroll with no exit on a phone. It builds
-            each card label from the two header rows, which is why the Branch caption
-            sits in the second row rather than in a rowspan — a short header row is
-            dropped, and every label would collapse to its group name. %>
-        <table class="min-w-full text-sm" data-mobile-report>
-          <thead class="bg-slate-50">
-            <tr class="text-xs font-semibold uppercase tracking-wide text-slate-400">
-              <th class="px-3 pt-3 pb-1"></th>
-              <th colspan="4" class="px-3 pt-3 pb-1 text-center <%= grp %>"><%= t("sales_group") %></th>
-              <th colspan="4" class="px-3 pt-3 pb-1 text-center text-teal-700 <%= grp %>"><%= t("orders_booked") %></th>
-              <th colspan="2" class="px-3 pt-3 pb-1 text-center <%= grp %>"><%= t("outstanding") %></th>
-            </tr>
-            <tr class="border-b border-slate-200 text-xs font-medium text-slate-500">
-              <th class="px-3 pb-2.5 text-start"><%= t("branch") %></th>
-              <th class="px-3 pb-2.5 text-end <%= grp %>"><%= t("today") %></th>
-              <th class="px-3 pb-2.5 text-end"><%= t("yesterday") %></th>
-              <th class="px-3 pb-2.5 text-end text-slate-700"><%= monthCaption %></th>
-              <th class="px-3 pb-2.5 text-end" title="<%= monthCaption %>"><%= t("dozens") %></th>
-              <th class="px-3 pb-2.5 text-end <%= grp %>"><%= t("today") %></th>
-              <th class="px-3 pb-2.5 text-end"><%= t("yesterday") %></th>
-              <th class="px-3 pb-2.5 text-end text-slate-700"><%= monthCaption %></th>
-              <th class="px-3 pb-2.5 text-end" title="<%= t("pending_order_value") %>"><%= t("pending") %></th>
-              <th class="px-3 pb-2.5 text-end text-slate-700 <%= grp %>"><%= t("receivable") %></th>
-              <th class="px-3 pb-2.5 text-end text-slate-700"><%= t("payable") %></th>
-            </tr>
-          </thead>
-          <tbody>
-            <% branchRows.forEach((r) => { %>
-              <tr class="bg-white transition-colors odd:bg-slate-50/30 hover:bg-slate-50">
-                <td class="whitespace-nowrap px-3 py-2.5 font-semibold text-slate-800" data-report-summary="lead"><%= branchLabel(r) %></td>
-                <td class="<%= cell %> <%= soft %> <%= grp %>"><%= cash(r.todaySales) %></td>
-                <td class="<%= cell %> <%= soft %>"><%= cash(r.yesterdaySales) %></td>
-                <td class="<%= cell %> <%= lead %>" data-report-summary><%= cash(r.monthRevenue) %></td>
-                <td class="<%= cell %> text-slate-700"><%= qty(r.dozensMonth) %></td>
-                <td class="<%= cell %> <%= soft %> <%= grp %>"><%= cash(r.ordersBookedToday) %></td>
-                <td class="<%= cell %> <%= soft %>"><%= cash(r.ordersBookedYesterday) %></td>
-                <td class="<%= cell %> font-semibold text-teal-700"><%= cash(r.ordersBookedMonth) %></td>
-                <td class="<%= cell %> text-teal-700"><%= cash(r.pendingOrderValue) %></td>
-                <td class="<%= cell %> <%= lead %> <%= grp %>"><%= cash(r.receivable) %></td>
-                <td class="<%= cell %> <%= lead %>"><%= cash(r.payable) %></td>
-              </tr>
-            <% }) %>
-          </tbody>
-          <% if (branchTotals) { %>
-            <tfoot class="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
-              <tr data-report-total>
-                <td class="whitespace-nowrap px-3 py-3 text-xs uppercase tracking-wide text-slate-500" data-report-summary="lead"><%= t("total") %></td>
-                <td class="<%= footCell %> <%= grp %>"><%= cash(branchTotals.todaySales) %></td>
-                <td class="<%= footCell %>"><%= cash(branchTotals.yesterdaySales) %></td>
-                <td class="<%= footCell %>" data-report-summary><%= cash(branchTotals.monthRevenue) %></td>
-                <td class="<%= footCell %>"><%= qty(branchTotals.dozensMonth) %></td>
-                <td class="<%= footCell %> <%= grp %>"><%= cash(branchTotals.ordersBookedToday) %></td>
-                <td class="<%= footCell %>"><%= cash(branchTotals.ordersBookedYesterday) %></td>
-                <td class="<%= footCell %> text-teal-700"><%= cash(branchTotals.ordersBookedMonth) %></td>
-                <td class="<%= footCell %> text-teal-700"><%= cash(branchTotals.pendingOrderValue) %></td>
-                <td class="<%= footCell %> <%= grp %>"><%= cash(branchTotals.receivable) %></td>
-                <td class="<%= footCell %>"><%= cash(branchTotals.payable) %></td>
-              </tr>
-            </tfoot>
-          <% } %>
-        </table>
-      </div>
-      <p class="border-t border-slate-200 px-5 py-3 text-xs text-slate-400"><%= t("branch_performance_note") %></p>
-    </section>
-  <% } %>
-
-  <!-- ===== SECTION 3: Business Analytics (admin only) ===== -->
-  <% if (isAdminUser && chartDefs.length) { %>
-    <section
-      id="dashboard-analytics"
-      class="rounded-2xl border border-slate-200 bg-white/95 shadow-md"
-      data-analytics
-      data-analytics-endpoint="/dashboard/analytics"
-      data-range-from="<%= dashboardPeriod.month.from %>"
-      data-range-to="<%= dashboardPeriod.month.to %>"
-      data-locale="<%= locale %>"
-      data-i18n='<%= JSON.stringify(chartI18n) %>'
-    >
-      <div class="flex flex-col gap-3 border-b border-slate-200 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <h3 class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-700"><%= t("business_analytics") %></h3>
+  <% if (isAdminUser && additionalCharts.length) { %>
+    <section id="dashboard-analytics" tabindex="-1" class="scroll-mt-24">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2 px-2">
+        <h2 class="text-xl font-bold text-ink"><%= t("business_analytics") %></h2>
         <div class="flex flex-wrap items-center gap-2">
-          <p class="text-xs text-slate-500"><%= monthCaption %> · <span dir="ltr"><%= formatDateDisplay(dashboardPeriod.month.from) %> – <%= formatDateDisplay(dashboardPeriod.month.to) %></span></p>
-          <button type="button" hidden data-analytics-retry class="hidden rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-accent"><%= t("dashboard_retry") %></button>
+          <p class="text-xs text-slate-500"><%= monthCaption %> · <span dir="ltr"><%= formatDateDisplay(dashboardPeriod.month.from) %> - <%= formatDateDisplay(dashboardPeriod.month.to) %></span></p>
+          <button type="button" hidden data-analytics-retry class="hidden rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-accent"><%= t("dashboard_retry") %></button>
         </div>
       </div>
-
-      <div class="grid gap-4 p-4 sm:p-5 lg:grid-cols-2">
-        <% chartDefs.forEach((c) => {
-          const periodQuery = `?from_date=${dashboardPeriod.month.from}&to_date=${dashboardPeriod.month.to}`;
-          const reportQuery = c.reportParams ? `&${new URLSearchParams(c.reportParams)}` : "";
-          const chartHref = c.snapshot ? c.href : `${c.href}${periodQuery}${reportQuery}`;
-        %>
-          <article class="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
-            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h4 class="text-sm font-semibold text-slate-700"><%= c.title %></h4>
-              <div class="flex flex-wrap items-center gap-2">
-                <% (c.controls || []).forEach((control) => { %>
-                  <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label="<%= control.label %>" data-<%= control.type %>-group="<%= c.id %>">
-                    <% control.options.forEach((option, index) => { %>
-                      <button type="button" data-<%= control.type %>="<%= option.key %>" aria-pressed="<%= index === 0 ? 'true' : 'false' %>"
-                        class="rounded-md px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition data-[active=true]:bg-white data-[active=true]:text-slate-900 data-[active=true]:shadow-sm"
-                        <%= index === 0 ? 'data-active="true"' : "" %>><%= option.label %></button>
-                    <% }) %>
-                  </div>
-                <% }) %>
-                <a href="<%= chartHref %>" class="text-xs font-semibold uppercase tracking-[0.16em] text-accent"><%= c.linkLabel || t("view") %></a>
-                <% if (c.purchaseHref) { %>
-                  <a href="<%= c.purchaseHref + periodQuery %>" class="text-xs font-semibold uppercase tracking-[0.16em] text-accent"><%= t("purchase_reports") %></a>
-                <% } %>
-              </div>
-            </div>
-            <p class="mb-3 text-xs text-slate-500"><%= c.note || (c.snapshot ? t("dashboard_current_snapshot") : c.id === "productionByStage" ? t("dashboard_stage_note") : c.id === "topProducts" ? t("dashboard_top_products_note") : c.id === "salesTrend" || c.id === "salesVsPurchase" ? t("dashboard_net_sales_note") : t("dashboard_approved_entries_note")) %></p>
-            <div class="relative h-[240px] sm:h-[260px]"<% if (c.controls?.some((control) => control.type === "measure")) { %> data-chart-swipe="<%= c.id %>"<% } %>>
-              <canvas role="img" aria-label="<%= c.title %>" class="max-w-full" data-chart="<%= c.id %>" data-href="<%= chartHref %>"></canvas>
-              <div role="status" aria-live="polite" data-chart-state="<%= c.id %>" class="absolute inset-0 flex items-center justify-center text-sm text-slate-400"><%= chartI18n.loading %></div>
-            </div>
-          </article>
+      <div class="grid gap-4 lg:grid-cols-2">
+        <% additionalCharts.forEach((chart) => { %>
+          <%- include("./chart-card", { c: chart, dashboardPeriod, chartI18n }) %>
         <% }) %>
       </div>
     </section>
@@ -607,6 +588,19 @@
 <!-- ===== Collapse heavy panels on phones, always open from lg up ===== -->
 <script>
   (function () {
+    const sections = document.querySelector("[data-dashboard-sections]");
+    sections?.addEventListener("click", (event) => {
+      const link = event.target.closest("a[href]");
+      if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      sections.open = false;
+      document.getElementById(link.hash.slice(1))?.focus({ preventScroll: true });
+    });
+    sections?.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !sections.open) return;
+      sections.open = false;
+      sections.querySelector("summary").focus();
+    });
+
     const metrics = document.querySelector("[data-kpi-scope]");
     const toggle = metrics?.querySelector("[data-kpi-toggle]");
     if (toggle) {
@@ -696,7 +690,7 @@
     const charts = {};
     let loaded = false;
     let chartLib = null;
-    const retry = root.querySelector("[data-analytics-retry]");
+    const retryButtons = root.querySelectorAll("[data-analytics-retry]");
     let refreshing = false;
     let requestController = null;
     let suppressDrillUntil = 0;
@@ -915,9 +909,10 @@
     };
 
     const showRetry = (visible) => {
-      if (!retry) return;
-      retry.hidden = !visible;
-      retry.classList.toggle("hidden", !visible);
+      retryButtons.forEach((button) => {
+        button.hidden = !visible;
+        button.classList.toggle("hidden", !visible);
+      });
     };
     const render = (id) => {
       destroy(id);
@@ -1040,7 +1035,7 @@
       box.addEventListener("touchcancel", () => { x0 = null; }, { passive: true });
     });
 
-    retry?.addEventListener("click", () => refresh());
+    retryButtons.forEach((button) => button.addEventListener("click", refresh));
     window.addEventListener("pagehide", (event) => {
       requestController?.abort();
       // A cached page is restored with the same canvases and JS state.
@@ -1053,7 +1048,7 @@
       const io = new IntersectionObserver((entries) => {
         entries.forEach((e) => { if (e.isIntersecting) { start(); io.disconnect(); } });
       }, { rootMargin: "120px" });
-      io.observe(root);
+      root.querySelectorAll("[data-chart]").forEach((canvas) => io.observe(canvas.parentElement));
     } else {
       start();
     }

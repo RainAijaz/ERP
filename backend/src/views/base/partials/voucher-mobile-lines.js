@@ -433,7 +433,7 @@
   };
 
   var apply = function () {
-    var tables = document.querySelectorAll("[data-lines-table]");
+    var tables = document.querySelectorAll("[data-lines-table], [data-wip-lines-table]");
     if (!tables.length) return;
     Array.prototype.forEach.call(tables, function (table) {
       enhance(table);

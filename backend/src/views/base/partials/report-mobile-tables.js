@@ -29,21 +29,17 @@
 
   var MOBILE_QUERY = "(max-width: 1023px)";
   var mq = window.matchMedia(MOBILE_QUERY);
-  var phone = window.matchMedia("(max-width: 767px)");
+  var phone = window.matchMedia(document.querySelector("[data-erp-phone-layout]")?.media || "(max-width: 767px)");
   var layouts = new WeakMap();
   var wrapperLayouts = new WeakMap();
   var tableViewLabel = <%- JSON.stringify(t("report_table_view")) %>;
   var detailsLabel = <%- JSON.stringify(t("details")) %>;
+  var serialLabel = <%- JSON.stringify(t("sr_no")) %>;
 
-  // `data-report-table` is the site-wide report hook (see report-table-sort.js).
-  // `data-mobile-report` is the opt-in for the handful of report tables that
-  // deliberately stay out of the sorter but still need to be readable.
+  // Report tables stack at tablet widths too. Other scrollable data tables
+  // reuse the cards on phones and keep their existing layout on larger screens.
   var TABLE_SELECTOR = "table[data-report-table], table[data-mobile-report]";
-
-  // A tree grid (the BOM cost breakdown) carries its meaning in the indentation
-  // of its rows. Flattening it into cards would throw away the hierarchy that
-  // is the entire point of the view, so it keeps its horizontal scroller.
-  var EXCLUDED = "[data-tree-grid]";
+  var PHONE_TABLE_SELECTOR = ".overflow-x-auto table:has(> thead):not([data-lines-table], [data-wip-lines-table])";
 
   // A value longer than this reads badly in a half-width cell, so it takes the
   // whole card row instead (article names, account titles, remarks).
@@ -57,6 +53,10 @@
     return Math.max(1, Number(cell.getAttribute("colspan") || 1));
   };
 
+  var headerText = function (cell) {
+    return text(cell.querySelector("[data-sort-key] > span:first-child") || cell);
+  };
+
   /* ---------------------------------------------------------------------
    * Header labels
    * ------------------------------------------------------------------ */
@@ -67,7 +67,7 @@
     Array.prototype.forEach.call(row.cells, function (th) {
       var span = colspanOf(th);
       // A sort indicator is drawn with ::after, so it stays out of textContent.
-      var label = text(th);
+      var label = headerText(th);
       for (var i = 0; i < span; i += 1) out.push(label);
     });
     return out;
@@ -89,7 +89,7 @@
       var column = 0;
       Array.prototype.forEach.call(row.cells, function (cell) {
         while (remaining[column] > rowIndex) column += 1;
-        var label = text(cell);
+        var label = headerText(cell);
         var span = colspanOf(cell);
         var endRow = cell.rowSpan === 0 ? rows.length : rowIndex + cell.rowSpan;
         for (var i = column; i < column + span; i += 1) {
@@ -146,9 +146,10 @@
   // reads as numeric, "P01 CARTON A" does not), which looks like a rendering
   // bug rather than a heading.
   var leadColumnFor = function (labels) {
-    if (!labels.length) return 0;
+    if (labels.length < 2) return 0;
     // A row counter is a poor heading, so fall through to the next column.
-    return SERIAL_HEADER.test(labels[0] || "") && labels.length > 1 ? 1 : 0;
+    var firstLabel = labels[0] || "";
+    return firstLabel === serialLabel || firstLabel === "#" || SERIAL_HEADER.test(firstLabel) ? 1 : 0;
   };
 
   var stampRow = function (tr, labels, columnCount, opts) {
@@ -169,6 +170,7 @@
     var summaryLead = Array.from(tr.cells).find(function (td) {
       return td.dataset.reportSummary === "lead";
     });
+    var cardTitle = summaryLead || tr.querySelector("[data-mobile-card-title]");
 
     Array.prototype.forEach.call(tr.cells, function (td, index) {
       var startCol = col;
@@ -177,7 +179,7 @@
       col += span;
 
       var value = text(td);
-      var hasContent = Boolean(value) || Boolean(td.querySelector("img, svg, input, button, a[href]"));
+      var hasContent = Boolean(value) || Boolean(td.querySelector("img, svg, input, select, textarea, button, a[href]"));
 
       // Spacer cells (the blank Branch column on a totals row) would otherwise
       // render as a bare header with no value under it.
@@ -197,7 +199,7 @@
 
       // The identifying cell of a data row heads the card — this is what makes
       // a stack of cards scannable rather than a wall of label/value pairs.
-      if (td === summaryLead || (!summaryLead && !totalShaped && span === 1 && startCol === opts.leadColumn)) {
+      if (td === cardTitle || (!cardTitle && !totalShaped && span === 1 && startCol === opts.leadColumn)) {
         td.setAttribute("data-mobile-role", "lead");
         td.setAttribute("data-mobile-label", label);
         return;
@@ -279,13 +281,17 @@
 
   var applyLayout = function (layout) {
     var scroll = phone.matches && layout.showTable;
-    var cards = mq.matches && !scroll;
+    var allCards = true;
     layout.tables.forEach(function (table) {
+      var report = matches(table, TABLE_SELECTOR);
+      var cards = !scroll && (report ? mq.matches : phone.matches);
       if (cards) stampTable(table);
       table.toggleAttribute("data-mobile-report-card", cards);
+      table.toggleAttribute("data-mobile-list-card", cards && !report);
+      allCards = allCards && cards;
     });
     if (layout.wrapper) {
-      layout.wrapper.toggleAttribute("data-mobile-report-wrap", cards);
+      layout.wrapper.toggleAttribute("data-mobile-report-wrap", allCards);
       layout.wrapper.toggleAttribute("data-mobile-report-scroll", scroll);
       if (layout.ownsTabIndex) {
         if (scroll) layout.wrapper.tabIndex = 0;
@@ -332,11 +338,11 @@
     return layout;
   };
 
-  var apply = function () {
-    var tables = document.querySelectorAll(TABLE_SELECTOR);
+  var apply = function (root) {
+    var scope = root?.querySelectorAll ? root : document;
+    var tables = scope.querySelectorAll(TABLE_SELECTOR + ", " + PHONE_TABLE_SELECTOR);
     var updates = new Set();
     Array.prototype.forEach.call(tables, function (table) {
-      if (matches(table, EXCLUDED)) return;
       updates.add(enhance(table));
     });
     updates.forEach(applyLayout);

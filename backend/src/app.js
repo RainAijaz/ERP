@@ -88,10 +88,11 @@ app.get("/whatsapp-qr", (req, res) => {
 <html>
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WhatsApp QR</title>
   <style>
-    body { font-family: sans-serif; text-align: center; padding: 40px; background: #f0f0f0; }
-    img { border: 4px solid #25d366; border-radius: 8px; max-width: 320px; }
+    body { font-family: sans-serif; text-align: center; padding: clamp(1rem, 6vw, 40px); background: #f0f0f0; overflow-wrap: anywhere; }
+    #qr { box-sizing: border-box; border: 4px solid #25d366; border-radius: 8px; max-width: 320px; width: 100%; }
     p { color: #555; margin-top: 12px; }
     #status { font-weight: bold; color: #25d366; }
   </style>

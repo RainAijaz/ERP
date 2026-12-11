@@ -383,6 +383,12 @@
     const variant = String(select.dataset.searchableVariant || "")
       .trim()
       .toLowerCase();
+    const isNavbar = variant === "navbar";
+    const phoneLayout = isNavbar
+      ? window.matchMedia(document.querySelector("[data-erp-phone-layout]")?.media || "(max-width: 767px)")
+      : null;
+    const touchPointer = isNavbar ? window.matchMedia("(pointer: coarse)") : null;
+    const usesTouchNavbar = () => phoneLayout?.matches && touchPointer.matches;
     const baseClassName = select.className
       .replace("appearance-none", "")
       .trim();
@@ -534,6 +540,11 @@
     }
     input.placeholder = placeholderText;
     input.autocomplete = "off";
+    if (isNavbar) {
+      input.id = `${select.id}-control`;
+      for (const label of Array.from(select.labels)) label.htmlFor = input.id;
+      if (usesTouchNavbar()) input.inputMode = "none";
+    }
 
     if (select.hasAttribute("required") && !isMulti) {
       input.required = true;
@@ -613,8 +624,17 @@
       const safeGap = 4;
       const minimumPreferredHeight = 160;
       const minimumFallbackHeight = 96;
+      const visualViewport = window.visualViewport;
       const viewportWidth = window.innerWidth;
-      const viewportHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+      const viewportHeight = visualViewport ? visualViewport.height : window.innerHeight;
+      const viewportTop = isNavbar ? visualViewport?.offsetTop || 0 : 0;
+      const viewportBottom = viewportTop + viewportHeight;
+      const boundaryTop = isNavbar
+        ? Math.max(boundaryRect.top, viewportTop + safeEdge)
+        : boundaryRect.top;
+      const boundaryBottom = isNavbar
+        ? Math.min(boundaryRect.bottom, viewportBottom - safeEdge)
+        : boundaryRect.bottom;
       const configuredMenuMaxHeight = Number.parseInt(
         select.dataset.searchableMaxHeight || "",
         10,
@@ -632,10 +652,10 @@
       );
 
       const availableBelow = Math.floor(
-        boundaryRect.bottom - inputRect.bottom - safeGap,
+        boundaryBottom - inputRect.bottom - safeGap,
       );
       const availableAbove = Math.floor(
-        inputRect.top - boundaryRect.top - safeGap,
+        inputRect.top - boundaryTop - safeGap,
       );
       let openUpward =
         availableBelow < minimumPreferredHeight &&
@@ -679,14 +699,14 @@
       if (openUpward) {
         // Anchor to the input's top edge to avoid visible gaps when menu content
         // is shorter than available upward space.
-        const bottom = Math.floor(viewportHeight - inputRect.top + safeGap);
+        const bottom = Math.floor((isNavbar ? window.innerHeight : viewportHeight) - inputRect.top + safeGap);
         menu.style.top = "auto";
         menu.style.bottom = `${Math.max(safeEdge, bottom)}px`;
       } else {
         let menuTop = Math.floor(inputRect.bottom + safeGap);
-        const maxTop = Math.floor(viewportHeight - safeEdge - maxHeight);
+        const maxTop = Math.floor(viewportBottom - safeEdge - maxHeight);
         if (menuTop > maxTop) menuTop = maxTop;
-        if (menuTop < safeEdge) menuTop = safeEdge;
+        if (menuTop < viewportTop + safeEdge) menuTop = viewportTop + safeEdge;
         menu.style.top = `${menuTop}px`;
         menu.style.bottom = "auto";
       }
@@ -768,7 +788,8 @@
     const closeMenu = () => {
       menu.classList.add("hidden");
       keyboardNavigatedMenu = false;
-      if (isMulti) syncToInput();
+      if (usesTouchNavbar()) input.inputMode = "none";
+      if (isMulti || isNavbar) syncToInput();
     };
     const primeSingleSelectSearchState = () => {
       if (isMulti) return;
@@ -959,6 +980,19 @@
 
     const renderMenu = ({ showAll = false, preserveActive = false } = {}) => {
       menu.innerHTML = "";
+      if (usesTouchNavbar() && input.inputMode === "none") {
+        const searchButton = document.createElement("button");
+        searchButton.type = "button";
+        searchButton.className = "w-full border-b border-slate-200 px-4 py-2.5 text-start text-sm font-semibold text-slate-700 hover:bg-slate-50";
+        searchButton.textContent = i18nSearch;
+        searchButton.addEventListener("click", () => {
+          input.inputMode = "search";
+          input.blur();
+          input.focus({ preventScroll: true });
+          searchButton.remove();
+        });
+        menu.appendChild(searchButton);
+      }
       const filteredOptions = getFilteredOptions({ showAll });
       const shouldLimitOptions = filteredOptions.length > maxRenderedOptions;
       const visibleOptions = shouldLimitOptions
@@ -1003,7 +1037,17 @@
         iconNode.innerHTML = iconHtml;
         btn.append(labelNode, iconNode);
 
-        btn.addEventListener("pointerdown", (e) => {
+        // The branch picker waits for a completed tap so swipes can scroll.
+        btn.addEventListener(isNavbar ? "click" : "pointerdown", (e) => {
+          if (isNavbar) {
+            const changed = !opt.selected;
+            opt.selected = true;
+            if (changed) select.dispatchEvent(new Event("change", { bubbles: true }));
+            closeMenu();
+            if (changed) window.__changeActiveBranch?.(opt.value);
+            else input.focus({ preventScroll: true });
+            return;
+          }
           e.preventDefault();
           activeIndex = index;
           if (isMulti) {
@@ -1020,9 +1064,6 @@
             // one when values repeat across optgroups.
             opt.selected = true;
             select.dispatchEvent(new Event("change", { bubbles: true }));
-            if (variant === "navbar" && typeof window.__navigateWithBranch === "function") {
-              window.__navigateWithBranch(opt.value);
-            }
             syncToInput();
             menu.classList.add("hidden");
             input.dataset.searchableSuppressOpenOnce = "1";
@@ -1081,6 +1122,9 @@
     let didSelectFromMenu = false;
 
     input.addEventListener("pointerdown", () => {
+      if (isNavbar && menu.classList.contains("hidden")) {
+        input.inputMode = usesTouchNavbar() ? "none" : "";
+      }
       pointerFocusIntent = true;
       directPointerDownOnInput = true;
     });
@@ -1102,7 +1146,7 @@
     input.addEventListener("click", () => {
       if (select.disabled) return;
       if (
-        directPointerDownOnInput !== true &&
+        !isNavbar && directPointerDownOnInput !== true &&
         input.dataset.searchableProgrammaticOpen !== "1"
       ) {
         return;
@@ -1118,6 +1162,7 @@
       }
       const isMenuOpen = !menu.classList.contains("hidden");
       if (isMenuOpen) {
+        if (isNavbar && input.inputMode === "search") return;
         // Toggle-close when clicking the control again.
         closeMenu();
         if (!isMulti) {
@@ -1203,7 +1248,7 @@
         }
         const selected = select.options[select.selectedIndex];
         const selectedValue = String(selected?.value || "").trim();
-        if (!selectedValue) {
+        if (isNavbar || !selectedValue) {
           e.preventDefault();
           e.stopPropagation();
           primeSingleSelectSearchState();
@@ -1305,9 +1350,11 @@
       const valueChanged = previousOption !== match;
       if (valueChanged) {
         select.dispatchEvent(new Event("change", { bubbles: true }));
-        if (variant === "navbar" && typeof window.__navigateWithBranch === "function") {
-          window.__navigateWithBranch(nextValue);
-        }
+      }
+      if (isNavbar) {
+        closeMenu();
+        if (valueChanged) window.__changeActiveBranch?.(nextValue);
+        return;
       }
       syncToInput();
       menu.classList.add("hidden");
@@ -1346,6 +1393,7 @@
         const activeEl = document.activeElement;
         if (activeEl && wrapper.contains(activeEl)) return;
         closeMenu();
+        if (isNavbar) return;
         if (isMulti) {
           syncToInput();
         } else {
@@ -1392,6 +1440,10 @@
 
     select.addEventListener("change", syncToInput);
     select.classList.add("sr-only");
+    if (isNavbar) {
+      select.tabIndex = -1;
+      select.setAttribute("aria-hidden", "true");
+    }
     select.dataset.searchableReady = "true";
     select.parentNode.insertBefore(wrapper, select);
     if (isMulti) {

@@ -32,6 +32,34 @@ header:has([data-workspace-toolbar]) {
   max-inline-size: none;
 }
 
+[data-workspace-branch] input[data-searchable-control] {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: none;
+  min-block-size: 2.75rem;
+  padding-inline: 0.25rem 2rem;
+  font-size: 1rem;
+}
+
+[data-workspace-branch] > [data-workspace-control]:focus-within {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+[data-workspace-branch] [data-searchable-wrapper] > .pointer-events-none {
+  right: auto;
+  inset-inline-end: 0.5rem;
+}
+
+[data-workspace-branch] [data-searchable-wrapper] > .fixed {
+  overscroll-behavior: contain;
+}
+
+[data-workspace-branch] [data-searchable-wrapper] button {
+  min-block-size: 2.75rem;
+  text-align: start;
+}
+
 [data-primary-navigation] {
   max-block-size: 65dvh;
   overflow-y: auto;
@@ -43,7 +71,7 @@ header:has([data-workspace-toolbar]) {
 }
 
 main[data-report-page],
-main:has(> [data-dashboard-page]) {
+main:has(> :is([data-dashboard-page], [data-approvals-page])) {
   padding-inline: 0.625rem;
   padding-block-start: 0.875rem;
 }
@@ -52,18 +80,14 @@ main:has(> [data-dashboard-page]) {
   margin-block-start: 0.875rem;
 }
 
-[data-dashboard-intro] {
+[data-dashboard-page] > section[id] {
+  scroll-margin-top: 0.75rem;
+}
+
+[data-dashboard-sections] summary::-webkit-details-marker {
   display: none;
 }
 
-[data-dashboard-links] {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
-  gap: 0.5rem;
-  margin-block-start: 0.875rem;
-}
-
-[data-dashboard-links] a,
 [data-dashboard-period] a {
   display: grid;
   place-items: center;
@@ -113,12 +137,30 @@ main:has(> [data-dashboard-page]) {
   margin-block-start: 0.5rem;
 }
 
-[data-analytics] > .grid,
-[data-analytics] article {
+#dashboard-overview [data-kpi-grid] a {
+  background-color: #fff;
+  border-color: #e2e8f0;
+}
+
+html.dark #dashboard-overview [data-kpi-grid] a {
+  background-color: #132235;
+  border-color: #26394f;
+}
+
+#dashboard-overview [data-kpi-label] {
+  color: inherit;
+}
+
+[data-dashboard-featured-chart] article,
+#dashboard-analytics article {
   padding: 0.625rem;
 }
 
-[data-analytics] article :is(a, button),
+[data-dashboard-featured-chart] article > div:has(> canvas) {
+  block-size: 12rem;
+}
+
+[data-analytics] :is([data-dashboard-featured-chart], #dashboard-analytics) article :is(a, button),
 [data-dashboard-page] [data-mobile-collapsible] > summary {
   display: inline-flex;
   align-items: center;
@@ -129,11 +171,232 @@ main:has(> [data-dashboard-page]) {
   display: flex;
 }
 
+/* Keep each approval and its controls together as a readable card. */
+[data-approvals-page] [data-mobile-report-card] td[data-approval-summary] {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  font-weight: 600;
+}
+
+[data-approvals-page] [data-mobile-report-card] td[data-mobile-role="lead"] {
+  grid-column: auto;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+[data-approvals-page] [data-mobile-report-card] td[data-approval-actions] {
+  grid-column: 1 / -1;
+}
+
+[data-approvals-page] [data-approval-actions] > div {
+  justify-content: flex-start;
+}
+
+[data-approvals-page] :is([data-approval-statuses] a, [data-approval-pagination] a, table button),
+:is([data-approval-detail-modal], [data-approval-reason-modal], [data-new-sku-modal]) button {
+  min-block-size: 2.75rem;
+  min-inline-size: 2.75rem;
+}
+
+[data-approvals-page] :is([data-approval-statuses] a, [data-approval-pagination] a) {
+  display: inline-flex;
+  align-items: center;
+}
+
+[data-approval-detail-content] {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
 /* Keep report actions reachable even when captions or translations wrap. */
 [data-report-page] [data-report-controls],
 [data-report-page] [data-table-controls],
+[data-report-page] .flex:has(> [data-table-controls]),
 [data-report-page] form :has(> button[type="submit"]):has(> a) {
   flex-wrap: wrap;
+}
+
+[data-report-page] .flex > [data-table-controls] {
+  flex: 1 1 100%;
+  min-inline-size: 0;
+}
+
+[data-table-controls] label,
+[data-table-controls] [data-searchable-wrapper] {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+[data-mobile-list-card] thead:has([data-sort-key]) {
+  display: block;
+}
+
+[data-mobile-list-card] thead tr {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+}
+
+[data-mobile-list-card] thead th {
+  display: none;
+}
+
+[data-mobile-list-card] thead th:has([data-sort-key]) {
+  display: block;
+  max-inline-size: 100%;
+  padding: 0;
+}
+
+[data-mobile-list-card] thead button[data-sort-key] {
+  min-block-size: 2.75rem;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
+[data-mobile-list-card] td :is(.flex, .inline-flex) {
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+[data-mobile-list-card] td :is(input:not([type="checkbox"], [type="radio"]), select, textarea, [data-searchable-wrapper]),
+[data-mobile-card] td :is(input, [data-searchable-wrapper]) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+[data-mobile-list-card] td:has(:is(select, textarea, button, [data-searchable-wrapper])) {
+  grid-column: 1 / -1;
+}
+
+[data-mobile-report-card] > colgroup {
+  display: none;
+}
+
+body.permissions-no-scroll {
+  overflow-y: auto;
+}
+
+body .permissions-shell {
+  height: auto;
+}
+
+.permissions-shell > div:first-child > div:first-child {
+  flex-wrap: wrap;
+}
+
+.permissions-shell > form[method="POST"] {
+  flex-direction: column;
+  overflow: visible;
+}
+
+.permissions-shell > form > aside {
+  inline-size: 100%;
+  max-block-size: 12rem;
+  border-inline-end: 0;
+  border-block-end: 1px solid #e2e8f0;
+}
+
+.permissions-shell > form > div {
+  flex: none;
+}
+
+.permissions-shell #module-empty-state:not(.hidden) {
+  position: static;
+}
+
+.permissions-shell :is(#permission-toolbar, #approval-toolbar, #approval-footer, #account-access-shell .flex) {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.permissions-shell td .truncate {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+[data-import-form] > .grid {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+[data-import-form] input[type="file"] {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+[data-rm-rate-heading] {
+  display: none;
+}
+
+[data-rate-list] [data-rate-row] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+[data-rate-list] [data-rate-row] > label {
+  min-inline-size: 0;
+}
+
+[data-rate-list] [data-rate-row] > label > .sr-only {
+  position: static;
+  display: block;
+  inline-size: auto;
+  block-size: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+  font-size: 0.75rem;
+}
+
+[data-rate-list] :is([data-rate-input], input[data-searchable-control]) {
+  font-size: 1rem;
+  min-block-size: 2.75rem;
+}
+
+[data-rate-list] [data-rate-remove-row] {
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+}
+
+[data-bom-rate-table][data-mobile-report-card] td:has([data-bom-rate-type]) {
+  grid-column: 1 / -1;
+}
+
+[data-expense-trend-chart-frame] {
+  position: relative;
+  min-inline-size: 0;
+  block-size: 18rem;
+}
+
+[data-expense-trend-chart-frame] :is(canvas, svg) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  max-block-size: 100%;
+}
+
+[data-salary-review-person] .flex:has(> [data-salary-review-menu]) {
+  flex-wrap: wrap;
+}
+
+[data-salary-review-menu] > summary {
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+}
+
+[data-salary-review-menu]:not([open]) > div {
+  display: none;
+}
+
+[data-salary-review-menu][open] {
+  flex: 1 1 100%;
+  min-inline-size: 0;
+}
+
+[data-salary-review-menu][open] > div {
+  position: static;
+  inline-size: auto;
 }
 
 [data-report-page] :is(
@@ -174,6 +437,31 @@ main:has(> [data-dashboard-page]) {
 [data-mobile-report-card] :is(tbody, tfoot) tr {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 0.625rem;
+}
+
+[data-mobile-report-card] tr:is(.hidden, [hidden]) {
+  display: none;
+}
+
+[data-mobile-report-card] [data-mobile-card-title] {
+  order: -1;
+}
+
+[data-mobile-report-card] [data-mobile-card-title] > div {
+  padding-inline-start: calc(var(--bom-tree-indent) * 0.375rem) !important;
+  overflow-wrap: anywhere;
+}
+
+[data-mobile-report-card] [data-tree-toggle] {
+  flex-shrink: 0;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+}
+
+[data-wip-lines-table][data-mobile-card] input {
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  font-size: 1rem;
 }
 
 [data-mobile-report-card] tr[data-mobile-row-summary]:not([data-mobile-row-expanded]) > td:not([data-report-summary]) {

@@ -80,6 +80,7 @@
         const markDirtyFromEvent = (event) => {
           if (!event.isTrusted) return;
           if (!isEditableField(event.target)) return;
+          if (event.target.closest("[data-workspace-branch]")) return;
           hasUnsavedChanges = true;
         };
 
@@ -115,8 +116,12 @@
           window.location.assign(nextUrl.toString());
         };
 
-        window.__syncBranchSelection = publishBranchSelection;
-        window.__navigateWithBranch = navigateWithBranch;
+        window.__changeActiveBranch = (nextBranchId) => {
+          const normalizedBranchId = String(nextBranchId || "").trim();
+          if (branchReloadStarted || !normalizedBranchId || normalizedBranchId === currentBranchId) return;
+          publishBranchSelection(normalizedBranchId);
+          navigateWithBranch(normalizedBranchId);
+        };
         document.addEventListener("input", markDirtyFromEvent, true);
         document.addEventListener("change", markDirtyFromEvent, true);
         document.addEventListener(
@@ -126,14 +131,6 @@
           },
           true,
         );
-
-        const branchSelect = document.getElementById("branch-select");
-        if (branchSelect instanceof HTMLSelectElement) {
-          branchSelect.addEventListener("change", () => {
-            publishBranchSelection(branchSelect.value);
-            navigateWithBranch(branchSelect.value);
-          });
-        }
 
         window.addEventListener("storage", async (event) => {
           if (event.key !== BRANCH_SYNC_KEY) return;

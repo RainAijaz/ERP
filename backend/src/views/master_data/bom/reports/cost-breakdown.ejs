@@ -42,7 +42,7 @@
     return "border-emerald-200 bg-emerald-50 text-emerald-700";
   };
   const clampDepth = (value) => Math.min(Math.max(Number(value || 0), 0), 6);
-  const treeIndentStyle = (value) => `padding-left: ${clampDepth(value) * 18}px;`;
+  const treeIndentStyle = (value) => `--bom-tree-indent: ${clampDepth(value)}; padding-inline-start: calc(var(--bom-tree-indent) * 18px);`;
   const treeLabel = (row) =>
     row?.row_type === "BOM"
       ? (row.item_name || row.component_label || "-")
@@ -238,7 +238,7 @@
               >
                 <td class="px-3 py-2"><%= idx + 1 %></td>
                 <td class="px-3 py-2"><%= row.bom_no || "-" %></td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-2" data-mobile-card-title>
                   <div class="flex items-center gap-2" style="<%= treeIndentStyle(row.depth) %>">
                     <button
                       type="button"
