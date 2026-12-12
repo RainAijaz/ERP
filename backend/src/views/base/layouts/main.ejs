@@ -10,6 +10,35 @@
     <!-- Head includes meta, title, and global styles/scripts -->
     <%- include("../partials/head", { title }) %>
     <style>
+      @media screen {
+        body[data-workspace-page] {
+          overflow-x: clip;
+        }
+
+        html:has(body[data-workspace-page]) {
+          scroll-padding-block-start: var(--workspace-header-height, 0px);
+        }
+
+        [data-report-scroll-pane]:not([data-mobile-report-wrap]) {
+          max-block-size: max(12rem, calc(100dvh - var(--workspace-header-height, 0px) - 2rem));
+          overflow: auto;
+        }
+
+        [data-report-scroll-pane] table:not([data-mobile-report-card]) > thead {
+          position: sticky;
+          inset-block-start: 0;
+          z-index: 2;
+        }
+
+        [data-report-scroll-pane] table:not([data-mobile-report-card]) > thead:not([class*="bg-"]) {
+          background-color: #f1f5f9;
+        }
+
+        html.dark [data-report-scroll-pane] table:not([data-mobile-report-card]) > thead:not([class*="bg-"]) {
+          background-color: #1e293b;
+        }
+      }
+
       .erp-wide-content .max-w-7xl {
         max-width: 96rem;
       }
@@ -22,7 +51,7 @@
   </head>
   <% const __layoutPath = typeof currentPath === "string" ? currentPath : ""; %>
   <% const __isWideContentRoute = __layoutPath.startsWith("/master-data") || __layoutPath.startsWith("/hr-payroll"); %>
-  <body class="<%= locale === 'ur' ? 'font-urdu' : 'font-sans' %> min-h-screen overflow-x-hidden bg-linear-to-br from-amber-50 via-slate-50 to-amber-50 text-ink">
+  <body data-workspace-page class="<%= locale === 'ur' ? 'font-urdu' : 'font-sans' %> min-h-screen bg-linear-to-br from-amber-50 via-slate-50 to-amber-50 text-ink">
     <script>
       (function () {
         if (String(window.location.pathname || "").startsWith("/vouchers/")) {
@@ -168,7 +197,7 @@
     </script>
     <div class="flex min-h-screen flex-col">
       <!-- HEADER: Top navigation bar and brand -->
-      <header class="sticky top-0 z-40 w-full overflow-visible border-b border-slate-200 bg-white shadow-sm">
+      <header data-workspace-header class="sticky top-0 z-40 w-full overflow-visible border-b border-slate-200 bg-white shadow-sm">
         <div class="w-full overflow-visible">
           <input id="nav-toggle" type="checkbox" class="peer sr-only" />
           <div data-workspace-toolbar class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-8">
@@ -245,6 +274,24 @@
           </nav>
         </div>
       </header>
+      <script>
+        (() => {
+          const header = document.querySelector('[data-workspace-header]');
+          const toolbar = header.querySelector('[data-workspace-toolbar]');
+          const update = () => {
+            document.documentElement.style.setProperty('--workspace-header-height', `${header.offsetHeight}px`);
+            document.documentElement.style.setProperty('--workspace-toolbar-height', `${toolbar.offsetHeight}px`);
+          };
+          update();
+          if (typeof ResizeObserver === 'function') {
+            const observer = new ResizeObserver(update);
+            observer.observe(header);
+            observer.observe(toolbar);
+          } else {
+            window.addEventListener('resize', update);
+          }
+        })();
+      </script>
       <!-- MAIN CONTENT: Page-specific content and footer -->
       <main class="w-full flex-1 px-4 pb-10 pt-6 lg:px-8 lg:pt-8 <%= __isWideContentRoute ? 'erp-wide-content' : '' %>">
         <%- include(view) %>

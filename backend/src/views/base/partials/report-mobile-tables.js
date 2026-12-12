@@ -294,7 +294,7 @@
       layout.wrapper.toggleAttribute("data-mobile-report-wrap", allCards);
       layout.wrapper.toggleAttribute("data-mobile-report-scroll", scroll);
       if (layout.ownsTabIndex) {
-        if (scroll) layout.wrapper.tabIndex = 0;
+        if (!allCards) layout.wrapper.tabIndex = 0;
         else layout.wrapper.removeAttribute("tabindex");
       }
     }
@@ -311,6 +311,7 @@
     layouts.set(table, layout);
 
     if (!layout.toggle && wrapper && table.tHead && table.closest("[data-report-page]")) {
+      wrapper.setAttribute("data-report-scroll-pane", "");
       var toggle = document.createElement("button");
       toggle.type = "button";
       toggle.className = "hidden cursor-pointer rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-accent";

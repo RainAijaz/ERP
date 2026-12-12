@@ -42,9 +42,16 @@
         <p class="text-sm text-muted"><%= t("sales") %></p>
       </div>
       <% if (selectedVoucher) { %>
-        <div class="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] <%= selectedStatusToneClass %>">
-          <span><%= t("status") %></span>
-          <span class="rounded-full bg-white/80 px-2 py-0.5 text-slate-800"><%= selectedStatusLabel %></span>
+        <div class="flex flex-wrap items-center gap-2">
+          <% if (!isSalesOrder) { %>
+            <%- include("../../base/partials/sales-order-origin", {
+              sale: { ...selectedVoucher, branch_id: typeof branchId !== "undefined" ? branchId : null },
+            }) %>
+          <% } %>
+          <div class="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] <%= selectedStatusToneClass %>">
+            <span><%= t("status") %></span>
+            <span class="rounded-full bg-white/80 px-2 py-0.5 text-slate-800"><%= selectedStatusLabel %></span>
+          </div>
         </div>
       <% } %>
     </div>

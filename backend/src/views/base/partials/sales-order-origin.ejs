@@ -1,0 +1,16 @@
+<% if (sale.linked_sales_order_id || sale.sale_mode === "FROM_SO") {
+  const orderNo = sale.linked_sales_order_voucher_no;
+  const canOpenBranch = (typeof user !== "undefined" && user?.isAdmin) ||
+    (typeof branchScope !== "undefined" && branchScope?.some((id) => Number(id) === Number(sale.branch_id)));
+  const canOpen = Boolean(orderNo && sale.branch_id && canOpenBranch && typeof can === "function" &&
+    can("VOUCHER", "SALES_ORDER", "view") && can("VOUCHER", "SALES_ORDER", "navigate"));
+  const label = orderNo ? t("sales_order") : t("sale_mode_from_so");
+%>
+  <span class="inline-flex flex-wrap items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-900" data-sales-order-origin>
+    <% if (canOpen) { %>
+      <a class="underline underline-offset-2" href="/vouchers/sales-order?view=1&amp;voucher_no=<%= orderNo %>&amp;branch_id=<%= sale.branch_id %>"><%= label %> <bdi>#<%= orderNo %></bdi></a>
+    <% } else { %>
+      <%= label %><% if (orderNo) { %> <bdi>#<%= orderNo %></bdi><% } %>
+    <% } %>
+  </span>
+<% } %>

@@ -4374,6 +4374,33 @@ const getSalesVoucherNeighbours = async ({
   };
 };
 
+// Older order deliveries can store the association only on their line items.
+const loadLegacySalesOrderLinksTx = async ({ trx, voucherIds }) => {
+  if (!voucherIds.length) return new Map();
+  const rows = await trx("erp.voucher_line as delivery_line")
+    .join("erp.voucher_header as delivery", "delivery.id", "delivery_line.voucher_header_id")
+    .joinRaw(`join erp.voucher_line as order_line on order_line.id = case
+      when delivery_line.meta->>'sales_order_line_id' ~ '^[0-9]{1,18}$'
+      then (delivery_line.meta->>'sales_order_line_id')::bigint end`)
+    .join("erp.voucher_header as sales_order", function () {
+      this.on("sales_order.id", "=", "order_line.voucher_header_id")
+        .andOn("sales_order.branch_id", "=", "delivery.branch_id");
+    })
+    .distinctOn("delivery.id")
+    .select("delivery.id as voucher_id", "sales_order.id as order_id", "sales_order.voucher_no as order_no")
+    .whereIn("delivery.id", voucherIds)
+    .where("delivery_line.line_kind", "SKU")
+    .whereRaw("delivery_line.meta->>'movement_kind' = 'SALE'")
+    .where("sales_order.voucher_type_code", SALES_VOUCHER_TYPES.salesOrder)
+    .orderBy("delivery.id")
+    .orderBy("delivery_line.line_no")
+    .orderBy("delivery_line.id");
+  return new Map(rows.map((row) => [Number(row.voucher_id), {
+    id: Number(row.order_id),
+    voucherNo: Number(row.order_no),
+  }]));
+};
+
 const loadSalesVoucherDetails = async ({ req, voucherTypeCode, voucherNo }) => {
   const targetNo = parseVoucherNo(voucherNo);
   if (!targetNo) return null;
@@ -4575,27 +4602,8 @@ const loadSalesVoucherDetails = async ({ req, voucherTypeCode, voucherNo }) => {
       !linkedSalesOrderId &&
       normalizeSaleMode(ext?.sale_mode) === "FROM_SO"
     ) {
-      const inferredLinkedOrder = await knex("erp.voucher_line as svl")
-        .joinRaw(
-          "join erp.voucher_line as sol on sol.id = cast(svl.meta->>'sales_order_line_id' as bigint)",
-        )
-        .join(
-          "erp.voucher_header as so_vh",
-          "so_vh.id",
-          "sol.voucher_header_id",
-        )
-        .select("so_vh.id as sales_order_id")
-        .where({ "svl.voucher_header_id": header.id, "svl.line_kind": "SKU" })
-        .whereRaw("coalesce(svl.meta->>'movement_kind', '') = 'SALE'")
-        .whereRaw("coalesce(svl.meta->>'sales_order_line_id', '') ~ '^[0-9]+$'")
-        .where({
-          "so_vh.branch_id": req.branchId,
-          "so_vh.voucher_type_code": SALES_VOUCHER_TYPES.salesOrder,
-        })
-        .orderBy("svl.line_no", "asc")
-        .first();
-      linkedSalesOrderId =
-        Number(inferredLinkedOrder?.sales_order_id || 0) || null;
+      const inferredOrders = await loadLegacySalesOrderLinksTx({ trx: knex, voucherIds: [header.id] });
+      linkedSalesOrderId = inferredOrders.get(Number(header.id))?.id || null;
     }
 
     details.linked_sales_order_id = linkedSalesOrderId;
@@ -4782,6 +4790,7 @@ module.exports = {
   getSalesVoucherSeriesStats,
   getSalesVoucherNeighbours,
   loadSalesVoucherDetails,
+  loadLegacySalesOrderLinksTx,
   loadSalesOrderReceivableSummaryMapTx,
   loadSalesGatePassDetails,
   applySalesVoucherUpdatePayloadTx,

@@ -18,6 +18,7 @@ const {
 const { resolveTranslation } = require("../../middleware/core/locale");
 const { localizeReportVoucher } = require("../../utils/report-localization");
 const {
+  loadLegacySalesOrderLinksTx,
   loadSalesOrderReceivableSummaryMapTx,
 } = require("./sales-voucher-service");
 const {
@@ -1035,6 +1036,11 @@ const getSalesReportRows = async ({
   let query = knex("erp.voucher_header as vh")
     .join("erp.sales_header as sh", "sh.voucher_id", "vh.id")
     .join("erp.voucher_line as vl", "vl.voucher_header_id", "vh.id")
+    .leftJoin("erp.voucher_header as linked_so", function () {
+      this.on("linked_so.id", "=", "sh.linked_sales_order_id")
+        .andOn("linked_so.branch_id", "=", "vh.branch_id")
+        .andOnVal("linked_so.voucher_type_code", "=", "SALES_ORDER");
+    })
     .leftJoin("erp.skus as s", "s.id", "vl.sku_id")
     .leftJoin("erp.variants as v", "v.id", "s.variant_id")
     .leftJoin("erp.items as i", "i.id", "v.item_id")
@@ -1062,6 +1068,8 @@ const getSalesReportRows = async ({
       "sh.customer_name as walk_in_customer_name",
       "sh.customer_phone_number as walk_in_customer_phone",
       "sh.linked_sales_order_id",
+      "sh.sale_mode",
+      "linked_so.voucher_no as linked_sales_order_voucher_no",
       "p.name as customer_name_en",
       "p.name_ur as customer_name_ur",
       "p.phone1 as customer_phone1",
@@ -1160,6 +1168,9 @@ const getSalesReportRows = async ({
   }
 
   const rows = await query;
+  const legacyVoucherIds = [...new Set(rows
+    .filter((row) => !row.linked_sales_order_id && row.sale_mode === "FROM_SO")
+    .map((row) => row.voucher_id))];
   // Reuse the voucher's order totals, discount and receipts. Report date/article
   // filters must not reduce the order balance, including for partial deliveries.
   const orderIdsByBranch = new Map();
@@ -1175,7 +1186,9 @@ const getSalesReportRows = async ({
     });
   }
   const receivablesByBranch = new Map();
+  let legacyOrderLinks;
   try {
+    legacyOrderLinks = await loadLegacySalesOrderLinksTx({ trx: knex, voucherIds: legacyVoucherIds });
     for (const [branchId, orderIds] of orderIdsByBranch) {
       receivablesByBranch.set(
         branchId,
@@ -1242,6 +1255,7 @@ const getSalesReportRows = async ({
     );
     const itemName = String(row.item_name || "").trim();
     const skuCode = String(row.sku_code || "").trim();
+    const legacyOrder = legacyOrderLinks.get(Number(row.voucher_id));
     const itemLabel =
       itemName && skuCode
         ? `${itemName} (${skuCode})`
@@ -1270,7 +1284,9 @@ const getSalesReportRows = async ({
       customer_name_ur: String(row.customer_name_ur || "").trim(),
       walk_in_customer_name: String(row.walk_in_customer_name || "").trim(),
       customer_phone: String(row.customer_phone1 || row.walk_in_customer_phone || "").trim(),
-      linked_sales_order_id: Number(row.linked_sales_order_id || 0) || null,
+      linked_sales_order_id: toPositiveId(row.linked_sales_order_id) || legacyOrder?.id || null,
+      linked_sales_order_voucher_no: toPositiveId(row.linked_sales_order_voucher_no) || legacyOrder?.voucherNo || null,
+      sale_mode: row.sale_mode,
       sales_order_receivable_summary: receivablesByBranch
         .get(Number(row.branch_id))
         ?.get(Number(row.linked_sales_order_id)) || null,
@@ -1357,6 +1373,9 @@ const getSalesReportGroupIdentity = (row, orderBy, locale) => {
       extra_discount: toAmount(row.extra_discount || 0, 2),
       item_label: "",
       linked_sales_order_id: row.linked_sales_order_id || null,
+      linked_sales_order_voucher_no: row.linked_sales_order_voucher_no || null,
+      sale_mode: row.sale_mode,
+      branch_id: row.branch_id,
       sales_order_receivable_summary: row.sales_order_receivable_summary || null,
     };
   }
@@ -1455,6 +1474,9 @@ const buildSalesReportData = ({ rows, filters, req }) => {
         total_remaining_amount: toAmount(identity.remaining_amount, 2),
         item_label: identity.item_label,
         linked_sales_order_id: identity.linked_sales_order_id || null,
+        linked_sales_order_voucher_no: identity.linked_sales_order_voucher_no || null,
+        sale_mode: identity.sale_mode,
+        branch_id: identity.branch_id || null,
         sales_order_receivable_summary: identity.sales_order_receivable_summary || null,
         total_qty: 0,
         total_packed_qty_input: 0,
@@ -1558,6 +1580,10 @@ const buildSalesReportData = ({ rows, filters, req }) => {
     customer_label: group.customer_label,
     customer_phone: group.customer_phone || "",
     payment_type: group.payment_type,
+    linked_sales_order_id: group.linked_sales_order_id,
+    linked_sales_order_voucher_no: group.linked_sales_order_voucher_no,
+    sale_mode: group.sale_mode,
+    branch_id: group.branch_id,
     payment_received_amount: toAmount(group.payment_received_amount, 2),
     receive_account_name: group.receive_account_name,
     remaining_amount: toAmount(group.remaining_amount, 2),

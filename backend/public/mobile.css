@@ -1,8 +1,4 @@
 /* Loaded last on phones. The shared desktop and print styles remain separate. */
-header:has([data-workspace-toolbar]) {
-  position: relative;
-}
-
 [data-workspace-toolbar] {
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
@@ -61,7 +57,7 @@ header:has([data-workspace-toolbar]) {
 }
 
 [data-primary-navigation] {
-  max-block-size: 65dvh;
+  max-block-size: min(65dvh, calc(100dvh - var(--workspace-toolbar-height, 0px) - 1rem));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -275,7 +271,7 @@ html.dark #dashboard-overview [data-kpi-grid] a {
 }
 
 body.permissions-no-scroll {
-  overflow-y: auto;
+  overflow-y: visible;
 }
 
 body .permissions-shell {
