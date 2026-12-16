@@ -6,8 +6,6 @@
 // range; snapshot charts (inventory status, receivables vs payables) ignore it.
 
 const SALES_VOUCHER_CODE = "SALES_VOUCHER";
-const STOCK_PURCHASE_POSTING_SQL = "ag.account_type = ? AND ag.code = ? AND vh.voucher_type_code IN (?, ?)";
-const STOCK_PURCHASE_POSTING_BINDINGS = ["ASSET", "inventory_rm", "PI", "PR"];
 const { normalizeDateOnly } = require("../../utils/date-only");
 const { HttpError } = require("../../middleware/errors/http-error");
 const { createTaskQueue } = require("../../utils/task-queue");
@@ -81,6 +79,12 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
   const granularity = resolveGranularity(fromKey, toKey);
   const pgFmt = granularity === "day" ? "YYYY-MM-DD" : "YYYY-MM";
   const bucketKeys = buildBucketKeys(fromKey, toKey, granularity);
+  const dayMs = 86400000;
+  const rangeDays = Math.round((Date.parse(toKey) - Date.parse(fromKey)) / dayMs) + 1;
+  const previous = {
+    from: new Date(Date.parse(fromKey) - rangeDays * dayMs).toISOString().slice(0, 10),
+    to: new Date(Date.parse(fromKey) - dayMs).toISOString().slice(0, 10),
+  };
 
   const canSales = getCan(can, "REPORT", "sales_report");
   const canPurchase = getCan(can, "REPORT", "purchase_report");
@@ -106,6 +110,12 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
     return bucketKeys.map((k) => toNumber(byKey.get(k) || 0));
   };
 
+  // Share the P&L result across charts; never calculate profit from procurement.
+  let profitPeriods;
+  const loadProfitPeriods = () => profitPeriods ??= getProfitLossPeriods(
+    { from: fromKey, to: toKey }, { db: knex, bucketFormat: pgFmt },
+  );
+
   // voucher_line.amount is signed on returns; sales_line.total_amount is always
   // positive. Use the same signed source the sales voucher actually stores.
   const salesLines = () => knex("erp.voucher_line as vl")
@@ -127,7 +137,7 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
       return { labels: bucketKeys, values: mapBuckets(rows), hasData: rows.length > 0 };
     });
 
-  // ---- 1b) Sales vs Purchase (money in vs money out over time) ------------
+  // ---- 1b) Sales vs purchase invoice value (accrual activity, not cash) ----
   // Sales = approved SALES_VOUCHER line net amount; Purchase = approved PI line
   // amount. Each series is gated independently and returns [] when the viewer
   // lacks the scope, so the renderer draws whichever series it has.
@@ -157,51 +167,46 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
       };
     });
 
-  // Inventory postings for purchase invoices and returns carry the discount-
-  // adjusted stock cost. Other inventory movements and purchases posted to
-  // expense accounts must stay out of this series.
+  // The profitability chart uses the exact same components as the P&L report.
+  // Expense-only viewers receive no sales, COGS or profit series.
   const revenueVsExpenses = () =>
-    safe("revenueVsExpenses", { labels: bucketKeys, revenue: [], expense: [], stockPurchases: [] }, async () => {
+    safe("revenueVsExpenses", { labels: bucketKeys, revenue: [], cogs: [], expense: [], netProfitBeforeTax: [] }, async () => {
+      if (canRevenue) {
+        const periods = await loadProfitPeriods();
+        return {
+          labels: bucketKeys,
+          revenue: bucketKeys.map((key) => periods.get(key)?.netSales ?? 0),
+          cogs: bucketKeys.map((key) => periods.get(key)?.cogs ?? 0),
+          expense: bucketKeys.map((key) => {
+            const p = periods.get(key);
+            return p ? Number((p.operatingExpenses + p.otherExpenses + p.financeCost + p.inventoryAdjustments).toFixed(2)) : 0;
+          }),
+          netProfitBeforeTax: bucketKeys.map((key) => periods.get(key)?.netProfitBeforeTax ?? 0),
+          hasData: periods.size > 0,
+        };
+      }
       const rows = await knex("erp.gl_entry as ge")
         .join("erp.accounts as a", "a.id", "ge.account_id")
         .join("erp.account_groups as ag", "ag.id", "a.subgroup_id")
         .modify(approvedVoucherScope)
-        .where((qb) => {
-          qb.whereIn("ag.account_type", canRevenue ? ["REVENUE", "EXPENSE"] : ["EXPENSE"]);
-          if (canPurchase) {
-            qb.orWhereRaw(`(${STOCK_PURCHASE_POSTING_SQL})`, STOCK_PURCHASE_POSTING_BINDINGS);
-          }
-        })
+        .where("ag.account_type", "EXPENSE")
         .whereBetween("ge.entry_date", [fromKey, toKey])
         .modify((qb) => applyBranchScope(req, qb, "ge.branch_id"))
         .groupByRaw(`to_char(ge.entry_date, '${pgFmt}')`)
         .select(knex.raw(`to_char(ge.entry_date, '${pgFmt}') as k`))
-        .select(knex.raw("COALESCE(SUM(CASE WHEN ag.account_type='REVENUE' THEN COALESCE(ge.cr,0)-COALESCE(ge.dr,0) ELSE 0 END),0) as rev"))
         .select(knex.raw("COALESCE(SUM(CASE WHEN ag.account_type='EXPENSE' THEN COALESCE(ge.dr,0)-COALESCE(ge.cr,0) ELSE 0 END),0) as exp"))
-        .modify((qb) => {
-          if (canPurchase) {
-            qb.select(knex.raw(
-              `COALESCE(SUM(COALESCE(ge.dr,0)-COALESCE(ge.cr,0)) FILTER (WHERE ${STOCK_PURCHASE_POSTING_SQL}),0) as stock_purchases`,
-              STOCK_PURCHASE_POSTING_BINDINGS,
-            ));
-          }
-        })
         .timeout(12000, { cancel: true });
       return {
         labels: bucketKeys,
-        revenue: canRevenue ? mapBuckets(rows, "rev") : [],
+        revenue: [], cogs: [], netProfitBeforeTax: [],
         expense: mapBuckets(rows, "exp"),
-        stockPurchases: canPurchase ? mapBuckets(rows, "stock_purchases") : [],
         hasData: rows.length > 0,
       };
     });
 
   const profitTrend = () =>
     safe("profitTrend", { labels: bucketKeys, grossProfit: [], netProfitBeforeTax: [] }, async () => {
-      const periods = await getProfitLossPeriods({ from: fromKey, to: toKey }, {
-        db: knex,
-        bucketFormat: pgFmt,
-      });
+      const periods = await loadProfitPeriods();
       return {
         labels: bucketKeys,
         grossProfit: bucketKeys.map((key) => periods.get(key)?.grossProfit ?? 0),
@@ -209,6 +214,49 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
         hasData: periods.size > 0,
       };
     });
+
+  const topRawMaterials = () =>
+    safe("topRawMaterials", { labels: [], labels_ur: [], values: [] }, async () => {
+      // Match purchase report line values and the overview procurement KPI.
+      // Assets, consumables, SFG, drafts and returns are outside this ranking.
+      const rows = await knex("erp.voucher_line as vl")
+        .join("erp.voucher_header as vh", "vh.id", "vl.voucher_header_id")
+        .join("erp.items as i", "i.id", "vl.item_id")
+        .where({ "vh.status": "APPROVED", "vh.voucher_type_code": "PI", "vl.line_kind": "ITEM", "i.item_type": "RM" })
+        .whereBetween("vh.voucher_date", [fromKey, toKey])
+        .groupBy("i.id", "i.code", "i.name", "i.name_ur")
+        .select("i.id", "i.code", "i.name", "i.name_ur")
+        .sum("vl.amount as value")
+        .havingRaw("SUM(vl.amount) > 0")
+        .orderBy("value", "desc").orderBy("i.id", "asc")
+        .limit(10).timeout(12000, { cancel: true });
+      return {
+        labels: rows.map((row) => [row.code, row.name].filter(Boolean).join(' · ')),
+        labels_ur: rows.map((row) => [row.code, row.name_ur || row.name].filter(Boolean).join(' · ')),
+        itemIds: rows.map((row) => Number(row.id)),
+        values: rows.map((row) => toNumber(row.value)),
+        hasData: rows.length > 0,
+      };
+    });
+
+  const loadComparison = () => safe("comparison", {}, async () => {
+    const [sales, purchases, profit] = await Promise.all([
+      canSales ? knex("erp.voucher_line as vl")
+        .join("erp.voucher_header as vh", "vh.id", "vl.voucher_header_id")
+        .where({ "vh.voucher_type_code": SALES_VOUCHER_CODE, "vh.status": "APPROVED", "vl.line_kind": "SKU" })
+        .whereBetween("vh.voucher_date", [previous.from, previous.to])
+        .sum("vl.amount as value").first().timeout(12000, { cancel: true }) : null,
+      canPurchase ? knex("erp.voucher_line as vl")
+        .join("erp.voucher_header as vh", "vh.id", "vl.voucher_header_id")
+        .where({ "vh.voucher_type_code": "PI", "vh.status": "APPROVED" })
+        .whereBetween("vh.voucher_date", [previous.from, previous.to])
+        .sum("vl.amount as value").first().timeout(12000, { cancel: true }) : null,
+      canRevenue ? getProfitLossPeriods({ from: previous.from, to: previous.to }, { db: knex }) : null,
+    ]);
+    return { sales: sales ? toNumber(sales.value) : null,
+      purchases: purchases ? toNumber(purchases.value) : null,
+      netProfit: profit ? toNumber(profit.get(undefined)?.netProfitBeforeTax) : null };
+  });
 
   // ---- 3) Production by Stage (horizontal bar) ----------------------------
   const productionByStage = () =>
@@ -360,6 +408,8 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
     inventoryStatusData,
     topProductsData,
     receivablesVsPayablesData,
+    topRawMaterialsData,
+    comparison,
   ] = await Promise.all([
     canSales ? salesTrend() : Promise.resolve(null),
     canSales || canPurchase ? salesVsPurchase() : Promise.resolve(null),
@@ -369,10 +419,26 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
     canInventory ? inventoryStatus() : Promise.resolve(null),
     canSales ? topProducts() : Promise.resolve(null),
     canCustomerBalances || canSupplierBalances ? receivablesVsPayables() : Promise.resolve(null),
+    canPurchase ? topRawMaterials() : Promise.resolve(null),
+    loadComparison(),
   ]);
 
+  const sum = (values) => Number((values || []).reduce((total, value) => total + toNumber(value), 0).toFixed(2));
+  const summary = (value, oldValue) => ({ value, previous: oldValue,
+    changePercent: oldValue === null || oldValue === 0 || value === null ? null
+      : Number(((value - oldValue) / Math.abs(oldValue) * 100).toFixed(1)) });
+
   return {
-    range: { from: fromKey, to: toKey, granularity, snapshotDate: snapshotKey },
+    range: { from: fromKey, to: toKey, granularity, snapshotDate: snapshotKey, previous },
+    comparisonUnavailable: Boolean(comparison.error),
+    summary: {
+      sales: summary(canSales && !salesTrendData?.error ? sum(salesTrendData?.values) : null,
+        comparison.error ? null : comparison.sales ?? null),
+      purchases: summary(canPurchase && !salesVsPurchaseData?.error ? sum(salesVsPurchaseData?.purchase) : null,
+        comparison.error ? null : comparison.purchases ?? null),
+      netProfit: summary(canRevenue && !profitTrendData?.error ? sum(profitTrendData?.netProfitBeforeTax) : null,
+        comparison.error ? null : comparison.netProfit ?? null),
+    },
     charts: {
       salesTrend: salesTrendData,
       salesVsPurchase: salesVsPurchaseData,
@@ -382,6 +448,7 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
       inventoryStatus: inventoryStatusData,
       topProducts: topProductsData,
       receivablesVsPayables: receivablesVsPayablesData,
+      topRawMaterials: topRawMaterialsData,
     },
     generatedAt: new Date().toISOString(),
   };

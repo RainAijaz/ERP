@@ -146,19 +146,22 @@
 
   // ---- Section 3 analytics chart cards (permission-gated) ----------------
   const chartDefs = [
-    { id: "salesTrend",           show: canSales,                                  title: t("dashboard_sales_trend"), href: "/reports/sales/sales-report" },
-    { id: "salesVsPurchase",      show: canSales || canPurchase,                   title: t("sales_vs_purchase"),    href: canPurchase ? "/reports/purchases" : "/reports/sales/sales-report" },
+    { id: "salesVsPurchase", show: canSales || canPurchase, title: t("sales_vs_purchase"),
+      note: t("dashboard_sales_purchase_basis"), linkLabel: canSales ? t("sales_report") : t("purchase_reports"),
+      purchaseHref: canSales && canPurchase ? "/reports/purchases" : null,
+      href: canSales ? "/reports/sales/sales-report" : "/reports/purchases" },
     { id: "revenueVsExpenses",    show: canFinancial,
-      title: t(canPurchase
-        ? (canProfitAndLoss ? "dashboard_revenue_expenses_purchases" : "dashboard_expenses_purchases")
-        : (canProfitAndLoss ? "revenue_vs_expenses" : "expense")),
-      note: t(canPurchase ? "dashboard_stock_purchase_note" : "dashboard_approved_entries_note"),
-      linkLabel: canPurchase ? t(canProfitAndLoss ? "profit_and_loss" : "expense_trends") : null,
-      purchaseHref: canPurchase ? "/reports/purchases" : null,
+      title: t(canProfitAndLoss ? "dashboard_profitability" : "expense_trends"),
+      note: t(canProfitAndLoss ? "dashboard_profitability_note" : "dashboard_approved_entries_note"),
+      linkLabel: t(canProfitAndLoss ? "profit_and_loss" : "expense_trends"),
       href: canProfitAndLoss ? "/reports/financial/profit_and_loss" : "/reports/financial/expense_trends" },
     { id: "profitTrend", show: canProfitAndLoss, title: t("dashboard_profit_trend"),
       note: t("dashboard_profit_trend_note"), linkLabel: t("profit_and_loss"),
       href: "/reports/financial/profit_and_loss", reportParams: { filter_branch_id: "0", load_report: "1" } },
+    { id: "topRawMaterials", show: canPurchase, title: t("dashboard_top_raw_materials"),
+      note: t("dashboard_top_raw_materials_note"), href: "/reports/purchases",
+      linkLabel: t("purchase_reports"), reportParams: { purchase_category: "raw_material" } },
+    { id: "salesTrend", show: canSales, title: t("dashboard_sales_trend"), href: "/reports/sales/sales-report" },
     { id: "topProducts",          show: canSales,                                  title: t("top_selling_products"), href: "/reports/sales/sales-report",
       controls: [
         { type: "grouping", label: t("dashboard_product_grouping"), options: [{ key: "sku", label: t("sku") }, { key: "article", label: t("article") }] },
@@ -169,8 +172,6 @@
     { id: "receivablesVsPayables", show: canCustomerBalances || canSupplierBalances, title: t("receivables_vs_payables"), href: canCustomerBalances ? "/reports/sales/customer-balances" : "/reports/purchases/supplier-balances", snapshot: true },
   ].filter((c) => c.show);
 
-  const featuredChart = chartDefs.find((chart) => chart.id === "salesVsPurchase") || chartDefs[0];
-  const additionalCharts = chartDefs.filter((chart) => chart !== featuredChart);
   const showBranchPerformance = isAdminUser && (branchRows.length || branchBreakdown?.unavailable);
 
   // Strings the client-side chart renderer needs.
@@ -182,14 +183,15 @@
     available: t("dashboard_skus_available"),
     lowStock: t("dashboard_rm_low"),
     outOfStock: t("dashboard_skus_empty"),
-    revenue: t("revenue"),
-    expense: t("expense"),
+    revenue: t("pl_net_sales"),
+    expense: t(canProfitAndLoss ? "dashboard_other_costs" : "expense"),
+    cogs: t("pl_cogs"),
     stockPurchases: t("dashboard_net_stock_purchases"),
     grossProfit: t("pl_gross_profit"),
     netProfitBeforeTax: t("pl_net_profit_before_tax"),
     sales: t("sales"),
     salesLabel: t("sales"),
-    purchaseLabel: t("purchase"),
+    purchaseLabel: t("dashboard_purchase_invoice_value"),
     receivable: t("accounts_receivable"),
     payable: t("accounts_payable"),
     production: t("dashboard_completed_pairs"),
@@ -197,38 +199,42 @@
     apply: t("apply"),
     amountLabel: t("amount"),
     dozensLabel: t("dozens"),
+    currency: dashboardCurrency,
+    previousPeriod: t("dashboard_previous_period"),
+    unavailable: t("dashboard_unavailable"),
+    invalidRange: t("invalid_date_range"),
+    selectRange: t("select_date_range"),
+    updated: t("dashboard_updated"),
+    count: t("dashboard_count"),
+    pairs: t("pairs"),
+    snapshot: t("dashboard_current_snapshot_label"),
   };
 %>
 
-<div class="mx-auto w-full max-w-7xl space-y-6" data-dashboard-page<% if (isAdminUser && featuredChart) { %>
+<div class="mx-auto w-full max-w-7xl space-y-6" data-dashboard-page<% if (isAdminUser && chartDefs.length) { %>
   data-analytics data-analytics-endpoint="/dashboard/analytics"
-  data-range-from="<%= dashboardPeriod.month.from %>" data-range-to="<%= dashboardPeriod.month.to %>"
+  data-range-from="<%= analyticsRange.from %>" data-range-to="<%= analyticsRange.to %>"
   data-locale="<%= locale %>" data-i18n='<%= JSON.stringify(chartI18n) %>'<% } %>>
   <header class="flex items-start justify-between gap-3 px-2">
     <div class="min-w-0">
       <h1 class="text-3xl font-bold text-ink"><%= t("dashboard") %></h1>
       <% if (isAdminUser || (typeof branchName !== "undefined" && branchName)) { %>
-        <p class="mt-1 text-sm text-muted"><%= isAdminUser ? t("all_branches") : branchName %></p>
+        <p class="mt-1 text-sm text-muted"><%= isAdminUser ? `${t("all_branches")} · ${dashboardCurrency}` : branchName %></p>
       <% } %>
     </div>
-    <% if (showBranchPerformance || (isAdminUser && additionalCharts.length)) { %>
-      <details class="relative shrink-0" data-dashboard-sections>
-        <summary class="flex cursor-pointer list-none items-center gap-2 py-3 text-sm font-semibold text-accent">
-          <%= t("dashboard_sections") %>
-          <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
-        </summary>
-        <nav class="absolute top-full z-20 w-44 rounded-xl border border-slate-200 bg-white p-2 shadow-md" style="inset-inline-end: 0" aria-label="<%= t('dashboard_sections') %>">
-          <a href="#dashboard-overview" class="block rounded-lg px-3 py-3 text-sm font-semibold text-accent hover:bg-slate-50"><%= t("dashboard_business_overview") %></a>
-          <% if (showBranchPerformance) { %>
-            <a href="#dashboard-branches" class="block rounded-lg px-3 py-3 text-sm font-semibold text-accent hover:bg-slate-50"><%= t("branch_performance") %></a>
-          <% } %>
-          <% if (additionalCharts.length) { %>
-            <a href="#dashboard-analytics" class="block rounded-lg px-3 py-3 text-sm font-semibold text-accent hover:bg-slate-50"><%= t("business_analytics") %></a>
-          <% } %>
-        </nav>
-      </details>
-    <% } %>
   </header>
+
+  <% if (isAdminUser) { %>
+    <nav data-dashboard-navigation class="rounded-xl border border-slate-200 bg-white p-1 shadow-sm" aria-label="<%= t('dashboard_sections') %>">
+      <a href="#dashboard-overview" aria-current="location" class="rounded-lg px-3 py-3 text-center text-sm font-semibold text-accent"><%= t("dashboard_business_overview") %></a>
+      <% if (showBranchPerformance) { %>
+        <a href="#dashboard-branches" class="rounded-lg px-3 py-3 text-center text-sm font-semibold text-accent"><%= t("branch_performance") %></a>
+      <% } %>
+      <% if (chartDefs.length) { %>
+        <a href="#dashboard-analytics" class="rounded-lg px-3 py-3 text-center text-sm font-semibold text-accent"><%= t("business_analytics") %></a>
+      <% } %>
+    </nav>
+  <% } %>
 
   <section id="dashboard-overview" tabindex="-1" class="scroll-mt-24">
     <% if (isAdminUser) { %>
@@ -239,7 +245,7 @@
         </div>
         <nav class="inline-flex self-start rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold" aria-label="<%= t('dashboard_period') %>" data-dashboard-period>
           <% ["rolling", "calendar"].forEach((mode) => { const active = dashboardPeriod.mode === mode; %>
-            <a href="?periodMode=<%= mode %>" data-period-mode="<%= mode %>"<% if (active) { %> aria-current="page"<% } %> class="rounded-md px-3 py-1.5 transition <%= active ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700' %>"><%= t(mode === "rolling" ? "dashboard_rolling_period" : "dashboard_calendar_period") %></a>
+            <a href="?<%= new URLSearchParams({ periodMode: mode, analytics_period: 'custom', analytics_from: analyticsRange.from, analytics_to: analyticsRange.to }) %>" data-period-mode="<%= mode %>"<% if (active) { %> aria-current="page"<% } %> class="rounded-md px-3 py-1.5 transition <%= active ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700' %>"><%= t(mode === "rolling" ? "dashboard_rolling_period" : "dashboard_calendar_period") %></a>
           <% }) %>
         </nav>
       </div>
@@ -269,13 +275,6 @@
       </div>
     <% } %>
 
-    <% if (isAdminUser && featuredChart) { %>
-      <div class="mt-4" data-dashboard-featured-chart>
-        <%- include("./chart-card", { c: featuredChart, dashboardPeriod, chartI18n }) %>
-        <button type="button" hidden data-analytics-retry class="mt-2 hidden rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-accent"><%= t("dashboard_retry") %></button>
-      </div>
-    <% } %>
-
     <!-- Lightweight summary for non-admin users -->
     <% if (!isAdminUser) { const s = (dashboard && dashboard.summary) || {}; %>
       <div class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -300,6 +299,85 @@
       </div>
     <% } %>
   </section>
+
+  <!-- ===== SECTION 2: Notifications & Alerts (admin only) ===== -->
+  <% if (isAdminUser && (alertItems.length || approvals)) { %>
+    <section id="alerts-panel" class="rounded-2xl border border-slate-200 bg-white/95 shadow-md">
+      <details open data-mobile-collapsible>
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-2 border-b border-slate-200 px-4 py-4 sm:px-5 lg:cursor-default">
+          <h3 class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-700"><%= t("alerts_needing_attention") %></h3>
+          <span class="flex items-center gap-2">
+            <% const alertTotal = alertItems.reduce((n, i) => n + (Number(i.count) > 0 ? 1 : 0), 0); %>
+            <% if (alertTotal) { %>
+              <span class="inline-flex min-w-[1.5rem] items-center justify-center rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700"><%= alertTotal %></span>
+            <% } %>
+            <svg class="h-4 w-4 shrink-0 text-slate-400 transition-transform lg:hidden" data-collapse-chevron viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
+          </span>
+        </summary>
+
+      <div class="grid gap-4 p-4 sm:p-5 lg:grid-cols-2">
+        <!-- Actionable alerts -->
+        <div class="space-y-3">
+          <% if (!alertItems.length) { %>
+            <p class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500"><%= t("all_clear") %></p>
+          <% } %>
+          <% alertItems.forEach((item) => {
+               const tn = TONES[item.tone];
+               const c = fmtCount(item.count);
+               const isTracked = c !== null;
+               const isActive = isTracked && Number(item.count) > 0;
+          %>
+            <a href="<%= item.href %>" class="group flex items-center gap-3 rounded-xl border <%= isActive ? tn.wrap : 'border-slate-200 bg-white hover:bg-slate-50' %> px-3 py-3 transition sm:px-4">
+              <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg <%= isActive ? tn.chip : 'bg-slate-100 text-slate-500' %>">
+                <%- svg(item.icon, "h-5 w-5") %>
+              </span>
+              <div class="min-w-0 flex-1">
+                <!-- Wraps to two lines rather than truncating: "Purchase Orders
+                     Awaiting Receipt" was unreadable as "Purchase Orders Awai…". -->
+                <div class="text-sm font-medium text-slate-800"><%= item.label %></div>
+                <% if (!isTracked) { %>
+                  <div class="text-xs text-slate-400"><%= item.tracked === false ? NOT_TRACKED : t("dashboard_unavailable") %></div>
+                <% } %>
+              </div>
+              <% if (isTracked) { %>
+                <span class="inline-flex min-w-[2rem] shrink-0 items-center justify-center rounded-full px-2 py-1 text-sm font-semibold <%= isActive ? tn.chip : 'bg-slate-100 text-slate-500' %>"><%= c %></span>
+              <% } %>
+              <span class="hidden shrink-0 text-xs font-semibold uppercase tracking-[0.16em] text-accent sm:inline"><%= t("view") %></span>
+            </a>
+          <% }) %>
+        </div>
+
+        <!-- Pending approvals breakdown -->
+        <% if (approvals) { %>
+          <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+            <a href="/administration/approvals" class="group flex items-center justify-between rounded-lg -m-1 p-1 transition hover:bg-amber-50">
+              <div class="text-sm font-semibold text-slate-800 group-hover:text-amber-800"><%= t("pending_approvals") %></div>
+              <span class="inline-flex min-w-[2rem] items-center justify-center rounded-full bg-amber-100 px-2 py-1 text-sm font-semibold text-amber-700"><%= fmt(approvals.total) %></span>
+            </a>
+            <% if (approvals.unavailable) { %>
+              <p class="mt-3 text-sm text-slate-500"><%= t("generic_error") %></p>
+            <% } else if (approvalRows.length) { %>
+              <ul class="mt-3 divide-y divide-slate-200">
+                <% approvalRows.forEach((row) => { %>
+                  <li class="flex items-center justify-between py-2 text-sm">
+                    <span class="text-slate-600"><%= row.label %></span>
+                    <span class="font-semibold text-slate-900"><%= formatNumberDisplay(row.count, { decimals: 0 }) %></span>
+                  </li>
+                <% }) %>
+              </ul>
+            <% } else { %>
+              <p class="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-500"><%= t("all_clear") %></p>
+            <% } %>
+            <a href="/administration/approvals" class="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-amber-700">
+              <%- svg("check", "h-4 w-4 shrink-0") %>
+              <span class="min-w-0"><%= t("go_to_approval_center") %></span>
+            </a>
+          </div>
+        <% } %>
+      </div>
+      </details>
+    </section>
+  <% } %>
 
   <!-- ===== Branch Performance (admin only, consolidated dashboard breakdown) ===== -->
   <% if (isAdminUser && branchBreakdown?.unavailable) { %>
@@ -405,97 +483,45 @@
     </section>
   <% } %>
 
-  <!-- ===== SECTION 2: Notifications & Alerts (admin only) ===== -->
-  <% if (isAdminUser && (alertItems.length || approvals)) { %>
-    <section id="alerts-panel" class="rounded-2xl border border-slate-200 bg-white/95 shadow-md">
-      <details open data-mobile-collapsible>
-        <summary class="flex cursor-pointer list-none items-center justify-between gap-2 border-b border-slate-200 px-4 py-4 sm:px-5 lg:cursor-default">
-          <h3 class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-700"><%= t("alerts_needing_attention") %></h3>
-          <span class="flex items-center gap-2">
-            <% const alertTotal = alertItems.reduce((n, i) => n + (Number(i.count) > 0 ? 1 : 0), 0); %>
-            <% if (alertTotal) { %>
-              <span class="inline-flex min-w-[1.5rem] items-center justify-center rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700"><%= alertTotal %></span>
-            <% } %>
-            <svg class="h-4 w-4 shrink-0 text-slate-400 transition-transform lg:hidden" data-collapse-chevron viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
-          </span>
-        </summary>
-
-      <div class="grid gap-4 p-4 sm:p-5 lg:grid-cols-2">
-        <!-- Actionable alerts -->
-        <div class="space-y-3">
-          <% if (!alertItems.length) { %>
-            <p class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500"><%= t("all_clear") %></p>
-          <% } %>
-          <% alertItems.forEach((item) => {
-               const tn = TONES[item.tone];
-               const c = fmtCount(item.count);
-               const isTracked = c !== null;
-               const isActive = isTracked && Number(item.count) > 0;
-          %>
-            <a href="<%= item.href %>" class="group flex items-center gap-3 rounded-xl border <%= isActive ? tn.wrap : 'border-slate-200 bg-white hover:bg-slate-50' %> px-3 py-3 transition sm:px-4">
-              <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg <%= isActive ? tn.chip : 'bg-slate-100 text-slate-500' %>">
-                <%- svg(item.icon, "h-5 w-5") %>
-              </span>
-              <div class="min-w-0 flex-1">
-                <!-- Wraps to two lines rather than truncating: "Purchase Orders
-                     Awaiting Receipt" was unreadable as "Purchase Orders Awai…". -->
-                <div class="text-sm font-medium text-slate-800"><%= item.label %></div>
-                <% if (!isTracked) { %>
-                  <div class="text-xs text-slate-400"><%= item.tracked === false ? NOT_TRACKED : t("dashboard_unavailable") %></div>
-                <% } %>
-              </div>
-              <% if (isTracked) { %>
-                <span class="inline-flex min-w-[2rem] shrink-0 items-center justify-center rounded-full px-2 py-1 text-sm font-semibold <%= isActive ? tn.chip : 'bg-slate-100 text-slate-500' %>"><%= c %></span>
-              <% } %>
-              <span class="hidden shrink-0 text-xs font-semibold uppercase tracking-[0.16em] text-accent sm:inline"><%= t("view") %></span>
-            </a>
-          <% }) %>
-        </div>
-
-        <!-- Pending approvals breakdown -->
-        <% if (approvals) { %>
-          <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-            <a href="/administration/approvals" class="group flex items-center justify-between rounded-lg -m-1 p-1 transition hover:bg-amber-50">
-              <div class="text-sm font-semibold text-slate-800 group-hover:text-amber-800"><%= t("pending_approvals") %></div>
-              <span class="inline-flex min-w-[2rem] items-center justify-center rounded-full bg-amber-100 px-2 py-1 text-sm font-semibold text-amber-700"><%= fmt(approvals.total) %></span>
-            </a>
-            <% if (approvals.unavailable) { %>
-              <p class="mt-3 text-sm text-slate-500"><%= t("generic_error") %></p>
-            <% } else if (approvalRows.length) { %>
-              <ul class="mt-3 divide-y divide-slate-200">
-                <% approvalRows.forEach((row) => { %>
-                  <li class="flex items-center justify-between py-2 text-sm">
-                    <span class="text-slate-600"><%= row.label %></span>
-                    <span class="font-semibold text-slate-900"><%= formatNumberDisplay(row.count, { decimals: 0 }) %></span>
-                  </li>
-                <% }) %>
-              </ul>
-            <% } else { %>
-              <p class="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-500"><%= t("all_clear") %></p>
-            <% } %>
-            <a href="/administration/approvals" class="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-amber-700">
-              <%- svg("check", "h-4 w-4 shrink-0") %>
-              <span class="min-w-0"><%= t("go_to_approval_center") %></span>
-            </a>
-          </div>
-        <% } %>
-      </div>
-      </details>
-    </section>
-  <% } %>
-
-  <% if (isAdminUser && additionalCharts.length) { %>
+  <% if (isAdminUser && chartDefs.length) { %>
     <section id="dashboard-analytics" tabindex="-1" class="scroll-mt-24">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2 px-2">
         <h2 class="text-xl font-bold text-ink"><%= t("business_analytics") %></h2>
         <div class="flex flex-wrap items-center gap-2">
-          <p class="text-xs text-slate-500"><%= monthCaption %> · <span dir="ltr"><%= formatDateDisplay(dashboardPeriod.month.from) %> - <%= formatDateDisplay(dashboardPeriod.month.to) %></span></p>
+          <p class="text-xs text-slate-500"><%= t('all_branches') %> · <%= dashboardCurrency %></p>
           <button type="button" hidden data-analytics-retry class="hidden rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-accent"><%= t("dashboard_retry") %></button>
         </div>
       </div>
+      <form data-analytics-filter class="mb-4 space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+        <div class="flex flex-wrap gap-2" role="group" aria-label="<%= t('date_range') %>">
+          <% [['today', 'today'], ['yesterday', 'yesterday'], ['last7', 'last_7_days'], ['last30', 'last_30_days'], ['week', 'dashboard_this_week'], ['month', 'this_month'], ['year', 'dashboard_this_year']].forEach(([key, label]) => { %>
+            <button type="button" data-analytics-preset="<%= key %>" aria-pressed="<%= analyticsRange.period === key %>" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><%= t(label) %></button>
+          <% }) %>
+        </div>
+        <div class="grid items-end gap-3 lg:grid-cols-2">
+          <div class="min-w-0"><%- include('../base/partials/report-date-range', { fromDate: analyticsRange.from, toDate: analyticsRange.to }) %></div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="submit" class="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white"><%= t('apply') %></button>
+            <button type="button" data-analytics-reset class="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-accent"><%= t('reset') %></button>
+            <p class="text-xs text-slate-500" data-analytics-applied aria-live="polite"><span dir="ltr"><%= formatDateDisplay(analyticsRange.from) %> – <%= formatDateDisplay(analyticsRange.to) %></span></p>
+          </div>
+        </div>
+        <p class="text-xs text-slate-500"><%= t('dashboard_analytics_scope') %></p>
+        <p data-analytics-message role="status" aria-live="polite" class="text-xs text-slate-500"></p>
+      </form>
+      <p data-analytics-comparison class="mb-3 px-2 text-xs text-slate-500"></p>
+      <div class="mb-4 grid gap-3 sm:grid-cols-3" data-analytics-summary>
+        <% [['sales', canSales, 'dashboard_sales_value'], ['purchases', canPurchase, 'dashboard_purchase_invoice_value'], ['netProfit', canProfitAndLoss, 'pl_net_profit_before_tax']].forEach(([key, show, label]) => { if (!show) return; %>
+          <article class="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
+            <h3 class="text-xs font-semibold text-slate-600"><%= t(label) %></h3>
+            <p class="mt-1 text-xl font-bold text-ink" data-summary-value="<%= key %>"><%= t('loading') %></p>
+            <p class="mt-1 text-xs text-slate-500" data-summary-change="<%= key %>"></p>
+          </article>
+        <% }) %>
+      </div>
       <div class="grid gap-4 lg:grid-cols-2">
-        <% additionalCharts.forEach((chart) => { %>
-          <%- include("./chart-card", { c: chart, dashboardPeriod, chartI18n }) %>
+        <% chartDefs.forEach((chart) => { %>
+          <%- include("./chart-card", { c: chart, analyticsRange, chartI18n }) %>
         <% }) %>
       </div>
     </section>
@@ -588,18 +614,41 @@
 <!-- ===== Collapse heavy panels on phones, always open from lg up ===== -->
 <script>
   (function () {
-    const sections = document.querySelector("[data-dashboard-sections]");
+    const sections = document.querySelector("[data-dashboard-navigation]");
+    const sectionLinks = [...(sections?.querySelectorAll('a[href^="#"]') || [])];
+    const updateSection = () => {
+      if (!sections) return;
+      const edge = sections.getBoundingClientRect().bottom + 24;
+      let current = sectionLinks[0];
+      sectionLinks.forEach((link) => {
+        const target = document.getElementById(link.hash.slice(1));
+        if (target && target.getBoundingClientRect().top <= edge) current = link;
+      });
+      sectionLinks.forEach((link) => {
+        if (link === current) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      });
+    };
     sections?.addEventListener("click", (event) => {
       const link = event.target.closest("a[href]");
       if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      sections.open = false;
-      document.getElementById(link.hash.slice(1))?.focus({ preventScroll: true });
+      const target = document.getElementById(link.hash.slice(1));
+      if (!target) return;
+      event.preventDefault();
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+      history.replaceState(null, '', link.hash);
     });
-    sections?.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || !sections.open) return;
-      sections.open = false;
-      sections.querySelector("summary").focus();
-    });
+    let sectionFrame = 0;
+    window.addEventListener('scroll', () => {
+      if (!sectionFrame) sectionFrame = requestAnimationFrame(() => { sectionFrame = 0; updateSection(); });
+    }, { passive: true });
+    const sizeNavigation = () => {
+      if (sections) document.documentElement.style.setProperty('--dashboard-navigation-height', `${sections.offsetHeight}px`);
+      updateSection();
+    };
+    if (sections && 'ResizeObserver' in window) new ResizeObserver(sizeNavigation).observe(sections);
+    sizeNavigation();
 
     const metrics = document.querySelector("[data-kpi-scope]");
     const toggle = metrics?.querySelector("[data-kpi-toggle]");
@@ -638,6 +687,7 @@
 </script>
 
 <!-- ===== Section 3 analytics: lazy Chart.js renderer ===== -->
+<script><%- include('../base/partials/date-range-picker.js') %></script>
 <script>
   (function () {
     const root = document.querySelector("[data-analytics]");
@@ -664,6 +714,7 @@
     };
     const nf = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
     const nf1 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+    const money = (value) => `${I18N.currency} ${nf.format(value)}`;
     const chartFont = { family: getComputedStyle(root).fontFamily, size: locale.startsWith("ur") ? 13 : 12, lineHeight: locale.startsWith("ur") ? 2 : 1.4 };
     const dayFormat = new Intl.DateTimeFormat(locale.startsWith("ur") ? "ur-PK" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
     const monthFormat = new Intl.DateTimeFormat(locale.startsWith("ur") ? "ur-PK" : "en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -694,9 +745,17 @@
     let refreshing = false;
     let requestController = null;
     let suppressDrillUntil = 0;
+    let requestedRange = <%- JSON.stringify({ period: analyticsRange.period, from: analyticsRange.from, to: analyticsRange.to }).replace(/</g, '\\u003c') %>;
+    const filter = root.querySelector('[data-analytics-filter]');
+    const message = root.querySelector('[data-analytics-message]');
+    const datePicker = window.initReportDateRangePicker({
+      root: filter, locale, invalidDateRangeMessage: I18N.invalidRange,
+      selectDateRangeText: I18N.selectRange,
+      showError: (text) => { message.textContent = text; },
+    });
 
     const gridColor = "rgba(148, 163, 184, 0.18)";
-    const tickColor = "#64748b";
+    const tickColor = document.documentElement.classList.contains('dark') ? '#cbd5e1' : '#64748b';
 
     const loadChartJs = () => {
       if (window.Chart) return Promise.resolve(window.Chart);
@@ -733,9 +792,14 @@
         canvas.setAttribute("aria-hidden", msg ? "true" : "false");
       }
     };
-    const drill = (id) => {
+    const drill = (id, index) => {
       const cv = canvasFor(id);
-      if (cv && cv.dataset.href && Date.now() > suppressDrillUntil) window.location.href = cv.dataset.href;
+      if (refreshing || !cv?.dataset.href || Date.now() <= suppressDrillUntil) return;
+      const url = new URL(cv.dataset.href, window.location.origin);
+      if (id === 'topRawMaterials' && lastData[id]?.itemIds?.[index]) {
+        url.searchParams.set('raw_material_ids', lastData[id].itemIds[index]);
+      }
+      window.location.href = url.pathname + url.search;
     };
     const destroy = (id) => {
       const current = charts[id] || window.Chart?.getChart(canvasFor(id));
@@ -748,16 +812,18 @@
       responsive: true,
       maintainAspectRatio: false,
       font: chartFont,
-      onClick: (_event, elements) => { if (elements.length) drill(id); },
+      onClick: (_event, elements) => { if (elements.length) drill(id, elements[0].index); },
       interaction: { mode: "index", intersect: false },
       plugins: {
         legend: { display: false },
         tooltip: {
           callbacks: {
             label: (c) => {
-              const v = typeof c.raw === "number" ? c.raw : (c.parsed && typeof c.parsed === "object" ? (c.parsed.x ?? c.parsed.y) : c.parsed);
+              const v = typeof c.raw === "number" ? c.raw : (c.parsed && typeof c.parsed === "object" ? (c.chart.options.indexAxis === 'y' ? c.parsed.x : c.parsed.y) : c.parsed);
               const lbl = c.dataset && c.dataset.label ? c.dataset.label + ": " : "";
-              return lbl + nf.format(Number(v) || 0);
+              const unit = id === 'topProducts' && measureFor(id) === 'dozens' ? I18N.dozensLabel
+                : canvasFor(id)?.closest('[data-chart-unit]')?.dataset.chartUnit;
+              return `${lbl}${nf.format(Number(v) || 0)} ${unit || ''}`;
             },
           },
         },
@@ -770,8 +836,8 @@
       } };
     };
 
-    const linearAxis = { beginAtZero: true, grid: { color: gridColor }, ticks: { color: tickColor, font: chartFont, callback: (v) => compact(v) } };
-    const catAxis = { grid: { display: false }, ticks: { color: tickColor, font: chartFont } };
+    const linearAxis = { beginAtZero: true, grid: { color: gridColor }, ticks: { color: tickColor, font: chartFont, maxTicksLimit: 6, callback: (v) => compact(v) } };
+    const catAxis = { grid: { display: false }, ticks: { color: tickColor, font: chartFont, maxRotation: 0, autoSkip: true, maxTicksLimit: window.matchMedia('(max-width: 639px)').matches ? 5 : 8 } };
     const horizontalCategoryAxis = { ...catAxis, ticks: { ...catAxis.ticks, autoSkip: false, callback: function (value) {
       const label = String(this.getLabelForValue(value));
       const limit = window.matchMedia("(max-width: 639px)").matches ? 16 : 30;
@@ -789,7 +855,7 @@
         destroy(id);
         charts[id] = new Chart(canvasFor(id).getContext("2d"), {
           type: "line",
-          data: { labels, datasets: [{ label: I18N.sales, data: d.values || [], borderColor: PALETTE.emerald, backgroundColor: alpha(PALETTE.emerald, 0.12), borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0.3, fill: true }] },
+          data: { labels, datasets: [{ label: I18N.sales, data: d.values || [], borderColor: PALETTE.emerald, backgroundColor: alpha(PALETTE.emerald, 0.12), borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0, fill: true }] },
           options: commonOpts(id, { scales: { x: catAxis, y: linearAxis } }),
         });
         setState(id, null);
@@ -800,8 +866,8 @@
         const sales = d.sales || [], purchase = d.purchase || [];
         if (!sales.length && !purchase.length) return setState(id, I18N.noData);
         const datasets = [];
-        if (sales.length) datasets.push({ label: I18N.salesLabel, data: sales, borderColor: PALETTE.emerald, backgroundColor: alpha(PALETTE.emerald, 0.10), borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0.3, fill: true });
-        if (purchase.length) datasets.push({ label: I18N.purchaseLabel, data: purchase, borderColor: PALETTE.amber, backgroundColor: alpha(PALETTE.amber, 0.10), borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0.3, fill: true });
+        if (sales.length) datasets.push({ label: I18N.salesLabel, data: sales, borderColor: PALETTE.emerald, backgroundColor: alpha(PALETTE.emerald, 0.10), borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0, fill: true });
+        if (purchase.length) datasets.push({ label: I18N.purchaseLabel, data: purchase, borderColor: PALETTE.amber, backgroundColor: alpha(PALETTE.amber, 0.10), borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0, fill: true });
         destroy(id);
         charts[id] = new Chart(canvasFor(id).getContext("2d"), {
           type: "line",
@@ -817,11 +883,26 @@
         charts[id] = new Chart(canvasFor(id).getContext("2d"), {
           type: "line",
           data: { labels, datasets: [
-            { label: I18N.revenue, data: d.revenue || [], borderColor: PALETTE.emerald, backgroundColor: "transparent", borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0.3 },
-            { label: I18N.expense, data: d.expense || [], borderColor: PALETTE.rose, backgroundColor: "transparent", borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0.3 },
-            { label: I18N.stockPurchases, data: d.stockPurchases || [], borderColor: PALETTE.amber, backgroundColor: "transparent", borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0.3 },
+            { label: I18N.revenue, data: d.revenue || [], borderColor: PALETTE.emerald, backgroundColor: "transparent", borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0 },
+            { label: I18N.cogs, data: d.cogs || [], borderColor: PALETTE.amber, backgroundColor: "transparent", borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0 },
+            { label: I18N.expense, data: d.expense || [], borderColor: PALETTE.rose, backgroundColor: "transparent", borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0 },
+            { label: I18N.netProfitBeforeTax, data: d.netProfitBeforeTax || [], borderColor: PALETTE.indigo, backgroundColor: "transparent", borderWidth: 3, borderDash: [6, 3], pointRadius: 2, pointHoverRadius: 5, tension: 0 },
           ].filter((series) => series.data.length) },
           options: commonOpts(id, { plugins: { legend: { display: true, position: "bottom", labels: { boxWidth: 12, font: chartFont, color: tickColor } } }, scales: { x: catAxis, y: linearAxis } }),
+        });
+        setState(id, null);
+      },
+      topRawMaterials(Chart, id, d) {
+        if (!d) return setState(id, I18N.noAccess);
+        if (!d.labels?.length) return setState(id, I18N.noData);
+        const labels = d.labels.map((label, i) => locale.startsWith('ur') ? d.labels_ur?.[i] || label : label);
+        destroy(id);
+        charts[id] = new Chart(canvasFor(id).getContext('2d'), {
+          type: 'bar',
+          data: { labels, datasets: [{ label: I18N.amountLabel, data: d.values,
+            backgroundColor: alpha(PALETTE.amber, 0.85), borderRadius: 4,
+            barPercentage: 0.75, categoryPercentage: 0.8 }] },
+          options: commonOpts(id, { indexAxis: 'y', scales: { x: linearAxis, y: horizontalCategoryAxis } }),
         });
         setState(id, null);
       },
@@ -862,7 +943,7 @@
                 : linearAxis,
               y: horizontalCategoryAxis,
             },
-            plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${(byDozens ? nf1 : nf).format(Number(c.raw) || 0)}` } } },
+            plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${byDozens ? nf1.format(Number(c.raw) || 0) + ' ' + I18N.dozensLabel : money(Number(c.raw) || 0)}` } } },
           }),
         });
         setState(id, null);
@@ -923,7 +1004,7 @@
       if (data?.error) { showRetry(true); return setState(id, I18N.error); }
       if (data?.hasData === false) return setState(id, I18N.noData);
       try {
-        if (["topProducts", "productionByStage"].includes(id) && data) {
+        if (["topProducts", "productionByStage", "topRawMaterials"].includes(id) && data) {
           const series = id === "topProducts" ? topProductSeries(id, data) : data;
           const count = Array.isArray(series?.labels) ? series.labels.length : 0;
           const minimum = window.matchMedia("(min-width: 640px)").matches ? 260 : 240;
@@ -936,26 +1017,93 @@
         setState(id, I18N.error);
       }
     };
-    async function refresh() {
-      if (refreshing) return;
-      refreshing = true;
-      showRetry(false);
-      root.querySelectorAll("[data-chart]").forEach((cv) => setState(cv.dataset.chart, I18N.loading));
-      const params = new URLSearchParams({
-        period: "custom", from: root.dataset.rangeFrom, to: root.dataset.rangeTo,
+    const updateRange = (payload, selectedPeriod) => {
+      const { from, to, previous } = payload.range;
+      root.dataset.rangeFrom = from;
+      root.dataset.rangeTo = to;
+      datePicker.setDateRange(from, to);
+      root.querySelector('[data-analytics-applied]').textContent = `${window.erpDisplay.formatDate(from)} – ${window.erpDisplay.formatDate(to)}`;
+      root.querySelector('[data-analytics-comparison]').textContent = previous
+        ? `${I18N.previousPeriod}: ${window.erpDisplay.formatDate(previous.from)} – ${window.erpDisplay.formatDate(previous.to)}` : '';
+      filter.querySelectorAll('[data-analytics-preset]').forEach((button) => {
+        button.setAttribute('aria-pressed', String(button.dataset.analyticsPreset === selectedPeriod));
       });
-      requestController = new AbortController();
-      const timeout = window.setTimeout(() => requestController?.abort(), 20000);
+      root.querySelectorAll('[data-chart-report="period"]').forEach((link) => {
+        const url = new URL(link.href);
+        url.searchParams.set('from_date', from);
+        url.searchParams.set('to_date', to);
+        link.href = url.pathname + url.search;
+      });
+      root.querySelectorAll('[data-dashboard-chart-card]').forEach((card) => {
+        const link = card.querySelector('[data-chart-report]');
+        const canvas = card.querySelector('[data-chart]');
+        canvas.dataset.href = link.getAttribute('href');
+        const caption = card.querySelector('[data-chart-caption]');
+        caption.firstChild.textContent = link.dataset.chartReport === 'period'
+          ? `${window.erpDisplay.formatDate(from)} – ${window.erpDisplay.formatDate(to)} · `
+          : `${I18N.snapshot} · ${window.erpDisplay.formatDate(payload.range.snapshotDate)} · `;
+      });
+      Object.entries(payload.summary || {}).forEach(([key, data]) => {
+        const value = root.querySelector(`[data-summary-value="${key}"]`);
+        const change = root.querySelector(`[data-summary-change="${key}"]`);
+        if (!value || !change) return;
+        value.textContent = data.value === null ? I18N.unavailable : money(data.value);
+        value.classList.toggle('text-rose-700', data.value !== null && data.value < 0);
+        const percent = data.changePercent === null ? '' : ` (${data.changePercent > 0 ? '+' : ''}${nf1.format(data.changePercent)}%)`;
+        change.textContent = `${I18N.previousPeriod}: ${data.previous === null ? I18N.unavailable : money(data.previous)}${percent}`;
+        change.title = previous ? `${fmtBucket(previous.from)} – ${fmtBucket(previous.to)}` : '';
+      });
+      const pageUrl = new URL(window.location.href);
+      pageUrl.searchParams.set('analytics_period', selectedPeriod);
+      if (selectedPeriod === 'custom') {
+        pageUrl.searchParams.set('analytics_from', from);
+        pageUrl.searchParams.set('analytics_to', to);
+      } else {
+        pageUrl.searchParams.delete('analytics_from');
+        pageUrl.searchParams.delete('analytics_to');
+      }
+      history.replaceState(null, '', pageUrl.pathname + pageUrl.search + pageUrl.hash);
+      // Overview controls preserve the independently selected analytics dates.
+      root.querySelectorAll('[data-period-mode]').forEach((link) => {
+        const url = new URL(link.href);
+        url.searchParams.set('analytics_period', 'custom');
+        url.searchParams.set('analytics_from', from);
+        url.searchParams.set('analytics_to', to);
+        link.href = url.pathname + url.search;
+      });
+      message.textContent = `${I18N.updated}: ${new Intl.DateTimeFormat(locale.startsWith('ur') ? 'ur-PK' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(payload.generatedAt))}`;
+      if (payload.comparisonUnavailable) {
+        message.textContent += ` · ${I18N.error}`;
+        showRetry(true);
+      }
+    };
+    async function refresh(selection) {
+      const selected = selection && selection.period ? selection : requestedRange;
+      requestedRange = selected;
+      requestController?.abort();
+      const controller = new AbortController();
+      requestController = controller;
+      refreshing = true;
+      root.setAttribute('aria-busy', 'true');
+      showRetry(false);
+      message.textContent = I18N.loading;
+      root.querySelectorAll('[data-summary-value]').forEach((value) => { value.textContent = I18N.loading; });
+      root.querySelectorAll('[data-summary-change]').forEach((value) => { value.textContent = ''; });
+      root.querySelectorAll("[data-chart]").forEach((cv) => setState(cv.dataset.chart, I18N.loading));
+      const params = new URLSearchParams(selected);
+      const timeout = window.setTimeout(() => controller.abort(), 30000);
       try {
         const loadData = async () => {
-          const resp = await fetch(`${endpoint}?${params.toString()}`, { headers: { Accept: "application/json" }, credentials: "same-origin", signal: requestController.signal });
+          const resp = await fetch(`${endpoint}?${params.toString()}`, { headers: { Accept: "application/json" }, credentials: "same-origin", signal: controller.signal });
           if (!resp.ok) throw new Error("Analytics request failed");
           const payload = await resp.json();
-          if (payload.status !== "ok" || !payload.charts || typeof payload.charts !== "object" || Array.isArray(payload.charts)) throw new Error("Invalid analytics response");
+          if (payload.status !== "ok" || !payload.charts || typeof payload.charts !== "object" || Array.isArray(payload.charts) || !payload.range?.from || !payload.range?.to || !payload.summary || !payload.generatedAt) throw new Error("Invalid analytics response");
           return payload;
         };
         const [Chart, payload] = await Promise.all([loadChartJs(), loadData()]);
+        if (requestController !== controller || controller.signal.aborted) return;
         chartLib = Chart;
+        updateRange(payload, selected.period);
         root.querySelectorAll("[data-chart]").forEach((cv) => {
           const id = cv.dataset.chart;
           // A missing dataset is a broken response; explicit null means no access.
@@ -963,18 +1111,24 @@
           render(id);
         });
       } catch (err) {
-        requestController?.abort();
+        if (requestController !== controller) return;
+        controller.abort();
         console.error("Error in DashboardCharts load:", err);
         root.querySelectorAll("[data-chart]").forEach((cv) => {
           lastData[cv.dataset.chart] = { error: true };
           destroy(cv.dataset.chart);
         });
         root.querySelectorAll("[data-chart]").forEach((cv) => setState(cv.dataset.chart, I18N.error));
+        root.querySelectorAll('[data-summary-value]').forEach((value) => { value.textContent = I18N.unavailable; });
+        message.textContent = I18N.error;
         showRetry(true);
       } finally {
         window.clearTimeout(timeout);
-        requestController = null;
-        refreshing = false;
+        if (requestController === controller) {
+          requestController = null;
+          refreshing = false;
+          root.setAttribute('aria-busy', 'false');
+        }
       }
     }
 
@@ -994,6 +1148,9 @@
         b.setAttribute("aria-pressed", active ? "true" : "false");
       });
       rerender(id);
+      if (id === 'topProducts' && type === 'measure') {
+        root.querySelector('[data-dashboard-chart-card="topProducts"] [data-chart-unit-label]').textContent = value === 'dozens' ? I18N.dozensLabel : I18N.currency;
+      }
     };
 
     ["grouping", "measure"].forEach((type) => {
@@ -1035,7 +1192,25 @@
       box.addEventListener("touchcancel", () => { x0 = null; }, { passive: true });
     });
 
-    retryButtons.forEach((button) => button.addEventListener("click", refresh));
+    filter.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const { from, to } = datePicker.getValues();
+      if (!from || !to || !datePicker.isIsoDate(from) || !datePicker.isIsoDate(to) || from > to || (Date.parse(to) - Date.parse(from)) / 86400000 > 3660) {
+        message.textContent = I18N.invalidRange;
+        return;
+      }
+      loaded = true;
+      refresh({ period: 'custom', from, to });
+    });
+    filter.querySelectorAll('[data-analytics-preset]').forEach((button) => button.addEventListener('click', () => {
+      loaded = true;
+      refresh({ period: button.dataset.analyticsPreset });
+    }));
+    filter.querySelector('[data-analytics-reset]').addEventListener('click', () => {
+      loaded = true;
+      refresh({ period: 'last30' });
+    });
+    retryButtons.forEach((button) => button.addEventListener("click", () => refresh()));
     window.addEventListener("pagehide", (event) => {
       requestController?.abort();
       // A cached page is restored with the same canvases and JS state.
@@ -1048,7 +1223,7 @@
       const io = new IntersectionObserver((entries) => {
         entries.forEach((e) => { if (e.isIntersecting) { start(); io.disconnect(); } });
       }, { rootMargin: "120px" });
-      root.querySelectorAll("[data-chart]").forEach((canvas) => io.observe(canvas.parentElement));
+      io.observe(root.querySelector('#dashboard-analytics'));
     } else {
       start();
     }

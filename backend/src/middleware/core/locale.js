@@ -5829,3 +5829,47 @@ Object.assign(translations.ur, {
   report_unit_meter: "میٹر",
   report_unit_liter: "لیٹر",
 });
+
+
+Object.assign(translations.en, {
+  dashboard_profitability: "Revenue, Costs & Net Profit",
+  dashboard_profitability_note: "Matches the Profit and Loss statement. Net profit before tax includes other income, inventory adjustments and finance costs; stock purchases are not deducted again.",
+  dashboard_other_costs: "Expenses & adjustments",
+  dashboard_top_raw_materials: "Top Raw Materials by Purchase Value",
+  dashboard_top_raw_materials_note: "Top 10 raw materials by approved purchase invoice amount across all branches. Before final invoice discounts and purchase returns; ranked by value, not quantity.",
+  dashboard_sales_purchase_basis: "Sales are net of returned goods. Purchases are approved invoice line totals, before final invoice discounts and purchase returns, matching the purchase summary. Includes cash and credit; these are not cash flows.",
+  dashboard_purchase_invoice_value: "Purchase invoice value",
+  dashboard_sales_value: "Sales value",
+  dashboard_previous_period: "Previous equal period",
+  dashboard_this_week: "This week",
+  dashboard_this_year: "This year",
+  dashboard_updated: "Updated",
+  dashboard_count: "Count",
+  dashboard_current_snapshot_label: "Current snapshot",
+  dashboard_analytics_scope: "Dates apply to analytics only. Inventory and outstanding balances show current snapshots.",
+  dashboard_open_report: "Open report",
+  dashboard_period_rolling_note: "Includes today. Overview and branch period totals cover the last 30 days. Analytics has its own date filter.",
+  dashboard_period_calendar_note: "Week starts Monday. Overview and branch period totals cover this month to date. Analytics has its own date filter.",
+});
+
+
+Object.assign(translations.ur, {
+  dashboard_profitability: "آمدنی، لاگت اور خالص منافع",
+  dashboard_profitability_note: "منافع و نقصان کے گوشوارے کے مطابق۔ ٹیکس سے پہلے خالص منافع میں دیگر آمدنی، اسٹاک کی ایڈجسٹمنٹ اور مالی اخراجات شامل ہیں؛ اسٹاک کی خریداری دوبارہ منہا نہیں ہوتی۔",
+  dashboard_other_costs: "اخراجات اور ایڈجسٹمنٹ",
+  dashboard_top_raw_materials: "مالیت کے لحاظ سے سب سے زیادہ خریدا گیا خام مال",
+  dashboard_top_raw_materials_note: "تمام برانچوں کی منظور شدہ خریداری کی رقم کے لحاظ سے پہلے ۱۰ خام مال۔ انوائس کی آخری رعایت اور خریداری کی واپسی منہا کرنے سے پہلے؛ ترتیب رقم کے مطابق ہے، مقدار کے مطابق نہیں۔",
+  dashboard_sales_purchase_basis: "فروخت میں واپس شدہ مال منہا ہے۔ خریداری کی رقم منظور شدہ انوائس کی سطروں کا مجموعہ ہے، آخری رعایت اور خریداری کی واپسی منہا کرنے سے پہلے، خریداری کے خلاصے کے مطابق۔ نقد اور ادھار دونوں شامل ہیں؛ یہ نقد بہاؤ نہیں۔",
+  dashboard_purchase_invoice_value: "خریداری کی انوائس کی مالیت",
+  dashboard_sales_value: "فروخت کی مالیت",
+  dashboard_previous_period: "پچھلی مساوی مدت",
+  dashboard_this_week: "اس ہفتے",
+  dashboard_this_year: "اس سال",
+  dashboard_updated: "تازہ کاری",
+  dashboard_count: "تعداد",
+  dashboard_current_snapshot_label: "موجودہ صورت حال",
+  dashboard_analytics_scope: "منتخب تاریخیں صرف تجزیات پر لاگو ہیں۔ اسٹاک اور واجب الادا بیلنس موجودہ صورت حال دکھاتے ہیں۔",
+  dashboard_open_report: "رپورٹ کھولیں",
+  dashboard_period_rolling_note: "آج شامل ہے۔ جائزے اور برانچ کی مدتی رقوم گزشتہ ۳۰ دنوں کی ہیں۔ تجزیے کے لیے تاریخ کا الگ فلٹر ہے۔",
+  dashboard_period_calendar_note: "ہفتہ پیر سے شروع ہوتا ہے۔ جائزے اور برانچ کی مدتی رقوم اس ماہ کے آغاز سے آج تک کی ہیں۔ تجزیے کے لیے تاریخ کا الگ فلٹر ہے۔",
+});

@@ -210,6 +210,11 @@ router.get("/", async (req, res, next) => {
     const isAdmin = Boolean(req.user?.isAdmin);
     const wantsHtml = Boolean(req.accepts("html"));
     const dashboardPeriod = resolveDashboardPeriod({ mode: req.query.periodMode });
+    const analyticsRange = resolveRange({
+      period: req.query.analytics_period || "last30",
+      from: req.query.analytics_from,
+      to: req.query.analytics_to,
+    });
     // Admin HTML uses the recent vouchers here and loads activity separately.
     const [dashboard, overview] = await Promise.all([
       isAdmin && wantsHtml
@@ -241,6 +246,9 @@ router.get("/", async (req, res, next) => {
         isAdmin,
         branchBreakdown,
         dashboardPeriod,
+        analyticsRange,
+        dashboardCurrency: /^[A-Z]{3}$/.test(process.env.ERP_CURRENCY_CODE || "")
+          ? process.env.ERP_CURRENCY_CODE : "PKR",
       });
     }
 

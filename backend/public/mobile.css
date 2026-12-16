@@ -512,7 +512,7 @@ html[lang="ur"] [data-mobile-report-card] td[data-mobile-label]::before {
 }
 
 /* Date ranges open within the screen rather than following the filter's position. */
-[data-report-page] [data-date-range-panel] {
+:is([data-report-page], [data-analytics-filter]) [data-date-range-panel] {
   position: fixed;
   inset: auto 0.5rem max(0.5rem, env(safe-area-inset-bottom)) !important;
   z-index: 70;
@@ -521,29 +521,29 @@ html[lang="ur"] [data-mobile-report-card] td[data-mobile-label]::before {
   overscroll-behavior: contain;
 }
 
-[data-report-page] [data-date-range-toggle] {
+:is([data-report-page], [data-analytics-filter]) [data-date-range-toggle] {
   inset-inline: auto 0;
   justify-content: center;
   inline-size: 2.75rem;
 }
 
-[data-report-page] [data-date-range-input] {
+:is([data-report-page], [data-analytics-filter]) [data-date-range-input] {
   min-block-size: 2.75rem;
   padding-inline: 0.75rem 2.75rem;
   font-size: 1rem;
 }
 
-[data-report-page] [data-date-range-panel] :is([data-iso], [data-date-range-month-1-grid] > span, [data-date-range-month-2-grid] > span) {
+:is([data-report-page], [data-analytics-filter]) [data-date-range-panel] :is([data-iso], [data-date-range-month-1-grid] > span, [data-date-range-month-2-grid] > span) {
   inline-size: 100%;
   min-block-size: 2.25rem;
 }
 
-[data-report-page] [data-date-range-panel] button:not([data-iso]) {
+:is([data-report-page], [data-analytics-filter]) [data-date-range-panel] button:not([data-iso]) {
   min-inline-size: 2.75rem;
   min-block-size: 2.75rem;
 }
 
-[data-report-page] [data-date-range-panel] > div:last-child:has([data-date-range-apply]) {
+:is([data-report-page], [data-analytics-filter]) [data-date-range-panel] > div:last-child:has([data-date-range-apply]) {
   position: sticky;
   inset-block-end: 0;
   padding-block: 0.25rem;
