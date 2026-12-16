@@ -19,7 +19,7 @@
         <% }) %>
       </div>
     </div>
-    <p class="mb-3 text-xs text-slate-500"><%= c.note || (c.snapshot ? t("dashboard_current_snapshot") : c.id === "productionByStage" ? t("dashboard_stage_note") : c.id === "topProducts" ? t("dashboard_top_products_note") : c.id === "salesTrend" || c.id === "salesVsPurchase" ? t("dashboard_net_sales_note") : t("dashboard_approved_entries_note")) %></p>
+    <p data-chart-note class="mb-3 text-xs text-slate-500"><%= c.note || (c.snapshot ? t("dashboard_current_snapshot") : c.id === "productionByStage" ? t("dashboard_stage_note") : c.id === "topProducts" ? t("dashboard_top_products_note") : c.id === "salesTrend" || c.id === "salesVsPurchase" ? t("dashboard_net_sales_note") : t("dashboard_approved_entries_note")) %></p>
     <p data-chart-caption="<%= c.id %>" class="mb-2 text-xs font-semibold text-slate-500"><%= c.snapshot ? t('dashboard_current_snapshot_label') : `${formatDateDisplay(analyticsRange.from)} – ${formatDateDisplay(analyticsRange.to)}` %> · <span data-chart-unit-label><%= c.id === 'productionByStage' ? chartI18n.pairs : c.id === 'inventoryStatus' ? chartI18n.count : chartI18n.currency %></span></p>
     <div data-chart-plot class="relative h-[240px] sm:h-[260px]"<% if (c.controls?.some((control) => control.type === "measure")) { %> data-chart-swipe="<%= c.id %>"<% } %>>
       <canvas role="img" aria-label="<%= c.title %>" class="max-w-full" data-chart="<%= c.id %>" data-href="<%= chartHref %>"></canvas>

@@ -255,6 +255,7 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
     ]);
     return { sales: sales ? toNumber(sales.value) : null,
       purchases: purchases ? toNumber(purchases.value) : null,
+      profitSales: profit ? toNumber(profit.get(undefined)?.netSales) : null,
       netProfit: profit ? toNumber(profit.get(undefined)?.netProfitBeforeTax) : null };
   });
 
@@ -432,6 +433,9 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
     range: { from: fromKey, to: toKey, granularity, snapshotDate: snapshotKey, previous },
     comparisonUnavailable: Boolean(comparison.error),
     summary: {
+      margin: { value: canRevenue && !revenueVsExpensesData?.error && sum(revenueVsExpensesData?.revenue) > 0
+        ? Number((sum(profitTrendData?.netProfitBeforeTax) / sum(revenueVsExpensesData.revenue) * 100).toFixed(1)) : null,
+        previous: !comparison.error && comparison.profitSales > 0 ? Number((comparison.netProfit / comparison.profitSales * 100).toFixed(1)) : null, changePercent: null },
       sales: summary(canSales && !salesTrendData?.error ? sum(salesTrendData?.values) : null,
         comparison.error ? null : comparison.sales ?? null),
       purchases: summary(canPurchase && !salesVsPurchaseData?.error ? sum(salesVsPurchaseData?.purchase) : null,

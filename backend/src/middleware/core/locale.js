@@ -5873,3 +5873,17 @@ Object.assign(translations.ur, {
   dashboard_period_rolling_note: "آج شامل ہے۔ جائزے اور برانچ کی مدتی رقوم گزشتہ ۳۰ دنوں کی ہیں۔ تجزیے کے لیے تاریخ کا الگ فلٹر ہے۔",
   dashboard_period_calendar_note: "ہفتہ پیر سے شروع ہوتا ہے۔ جائزے اور برانچ کی مدتی رقوم اس ماہ کے آغاز سے آج تک کی ہیں۔ تجزیے کے لیے تاریخ کا الگ فلٹر ہے۔",
 });
+
+Object.assign(translations.en, {
+  dashboard_financial_focus: "Financial overview", dashboard_margin: "Net margin before tax",
+  dashboard_profit_short: "Profit", dashboard_costs_short: "Costs", dashboard_more_charts: "More insights",
+  dashboard_analytics_scope_short: "Period activity · balances are current",
+});
+Object.assign(translations.ur, {
+  dashboard_financial_focus: "مالی جائزہ", dashboard_margin: "ٹیکس سے پہلے خالص منافع کی شرح",
+  dashboard_profit_short: "منافع", dashboard_costs_short: "لاگت", dashboard_more_charts: "مزید تجزیات",
+  dashboard_analytics_scope_short: "منتخب مدت کی سرگرمی · بیلنس موجودہ ہیں",
+});
+
+Object.assign(translations.en, { dashboard_previous_short: "vs previous period" });
+Object.assign(translations.ur, { dashboard_previous_short: "بمقابلہ پچھلی مدت" });
