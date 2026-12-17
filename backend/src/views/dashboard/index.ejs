@@ -161,7 +161,6 @@
     { id: "topRawMaterials", show: canPurchase, title: t("dashboard_top_raw_materials"),
       note: t("dashboard_top_raw_materials_note"), href: "/reports/purchases",
       linkLabel: t("purchase_reports"), reportParams: { purchase_category: "raw_material" } },
-    { id: "salesTrend", show: canSales, title: t("dashboard_sales_trend"), href: "/reports/sales/sales-report" },
     { id: "topProducts",          show: canSales,                                  title: t("top_selling_products"), href: "/reports/sales/sales-report",
       controls: [
         { type: "grouping", label: t("dashboard_product_grouping"), options: [{ key: "sku", label: t("sku") }, { key: "article", label: t("article") }] },
@@ -172,6 +171,7 @@
     { id: "receivablesVsPayables", show: canCustomerBalances || canSupplierBalances, title: t("receivables_vs_payables"), href: canCustomerBalances ? "/reports/sales/customer-balances" : "/reports/purchases/supplier-balances", snapshot: true },
   ].filter((c) => c.show);
 
+  const showAlerts = isAdminUser && (alertItems.length || approvals);
   const showBranchPerformance = isAdminUser && (branchRows.length || branchBreakdown?.unavailable);
 
   // Strings the client-side chart renderer needs.
@@ -184,6 +184,8 @@
     lowStock: t("dashboard_rm_low"),
     outOfStock: t("dashboard_skus_empty"),
     revenue: t("pl_net_sales"),
+    costs: t("dashboard_costs_short"),
+    profit: t("dashboard_profit_short"),
     expense: t(canProfitAndLoss ? "dashboard_other_costs" : "expense"),
     cogs: t("pl_cogs"),
     stockPurchases: t("dashboard_net_stock_purchases"),
@@ -227,157 +229,22 @@
 
   <% if (isAdminUser) { %>
     <nav data-dashboard-navigation class="rounded-xl border border-slate-200 bg-white p-1 shadow-sm" aria-label="<%= t('dashboard_sections') %>">
-      <a href="#dashboard-overview" aria-current="location" class="rounded-lg px-3 py-3 text-center text-sm font-semibold text-accent"><%= t("dashboard_business_overview") %></a>
-      <% if (showBranchPerformance) { %>
-        <a href="#dashboard-branches" class="rounded-lg px-3 py-3 text-center text-sm font-semibold text-accent"><%= t("branch_performance") %></a>
+      <% if (showAlerts) { %>
+        <a href="#alerts-panel" aria-current="location" class="rounded-lg px-3 py-3 text-center text-sm font-semibold text-accent"><%= t("alerts_needing_attention") %></a>
       <% } %>
+      <a href="#dashboard-overview"<% if (!showAlerts) { %> aria-current="location"<% } %> class="rounded-lg px-3 py-3 text-center text-sm font-semibold text-accent"><%= t("dashboard_business_overview") %></a>
       <% if (chartDefs.length) { %>
         <a href="#dashboard-analytics" class="rounded-lg px-3 py-3 text-center text-sm font-semibold text-accent"><%= t("business_analytics") %></a>
+      <% } %>
+      <% if (showBranchPerformance) { %>
+        <a href="#dashboard-branches" class="rounded-lg px-3 py-3 text-center text-sm font-semibold text-accent"><%= t("branch_performance") %></a>
       <% } %>
     </nav>
   <% } %>
 
-  <% if (isAdminUser && chartDefs.length) { %>
-    <section id="dashboard-analytics" tabindex="-1" class="scroll-mt-24">
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2 px-2">
-        <h2 class="text-xl font-bold text-ink"><%= t("business_analytics") %></h2>
-        <div class="flex flex-wrap items-center gap-2">
-          <p class="text-xs text-slate-500"><%= t('all_branches') %> · <%= dashboardCurrency %></p>
-          <button type="button" hidden data-analytics-retry class="hidden rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-accent"><%= t("dashboard_retry") %></button>
-        </div>
-      </div>
-      <div data-financial-hero>
-        <div data-financial-toolbar>
-          <span class="text-sm font-semibold"><%= t('dashboard_financial_focus') %> · <%= dashboardCurrency %></span>
-          <details data-analytics-options>
-            <summary class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-accent"><span aria-hidden="true">▦</span> <span data-analytics-applied><%= formatDateDisplay(analyticsRange.from) %> – <%= formatDateDisplay(analyticsRange.to) %></span></summary>
-            <div data-analytics-popover>
-      <form data-analytics-filter class="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
-        <div class="flex flex-wrap gap-2" role="group" aria-label="<%= t('date_range') %>">
-          <% [['today', 'today'], ['yesterday', 'yesterday'], ['last7', 'last_7_days'], ['last30', 'last_30_days'], ['week', 'dashboard_this_week'], ['month', 'this_month'], ['year', 'dashboard_this_year']].forEach(([key, label]) => { %>
-            <button type="button" data-analytics-preset="<%= key %>" aria-pressed="<%= analyticsRange.period === key %>" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><%= t(label) %></button>
-          <% }) %>
-        </div>
-        <div class="grid items-end gap-3 lg:grid-cols-2">
-          <div class="min-w-0"><%- include('../base/partials/report-date-range', { fromDate: analyticsRange.from, toDate: analyticsRange.to }) %></div>
-          <div class="flex flex-wrap items-center gap-2">
-            <button type="submit" class="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white"><%= t('apply') %></button>
-            <button type="button" data-analytics-reset class="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-accent"><%= t('reset') %></button>
-            <p class="text-xs text-slate-500" data-analytics-draft-label aria-live="polite"><span dir="ltr"><%= formatDateDisplay(analyticsRange.from) %> – <%= formatDateDisplay(analyticsRange.to) %></span></p>
-          </div>
-        </div>
-
-
-      </form>
-            </div>
-          </details>
-        </div>
-      <p data-analytics-comparison class="mb-3 px-2 text-xs text-slate-500"></p>
-      <div class="mb-4 grid gap-3 sm:grid-cols-3" data-analytics-summary>
-        <% [['netProfit', canProfitAndLoss, 'pl_net_profit_before_tax'], ['sales', canSales, 'dashboard_sales_value'], ['purchases', canPurchase, 'dashboard_purchase_invoice_value'], ['margin', canProfitAndLoss, 'dashboard_margin']].forEach(([key, show, label]) => { if (!show) return; %>
-          <article class="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
-            <h3 class="text-xs font-semibold text-slate-600"><%= t(label) %></h3>
-            <p class="mt-1 text-xl font-bold text-ink" data-summary-value="<%= key %>"><%= t('loading') %></p>
-            <p class="mt-1 text-xs text-slate-500" data-summary-change="<%= key %>"></p>
-          </article>
-        <% }) %>
-      </div>
-        <div data-financial-focus role="group" aria-label="<%= t('dashboard_financial_focus') %>">
-          <% [['netProfitBeforeTax', 'dashboard_profit_short'], ['revenue', 'sales'], ['costs', 'dashboard_costs_short']].filter(([key]) => canFinancial && (canProfitAndLoss || key === 'costs')).forEach(([key, label], i) => { %>
-            <button type="button" data-financial-series="<%= key %>" aria-pressed="<%= i === 0 %>" class="rounded-lg px-3 py-2 text-sm font-semibold"><%= t(label) %></button>
-          <% }) %>
-        </div>
-        <% const heroChart = chartDefs.find(c => c.id === 'revenueVsExpenses') || chartDefs[0]; %>
-        <%- include('./chart-card', { c: heroChart, analyticsRange, chartI18n }) %>
-      </div>
-      <div data-analytics-meta class="mb-4 flex flex-wrap items-center justify-between gap-2 px-2">
-        <p data-analytics-message role="status" aria-live="polite" class="text-xs text-slate-500"></p>
-        <span class="text-xs text-slate-500" title="<%= t('dashboard_analytics_scope') %>"><%= t('dashboard_analytics_scope_short') %></span>
-      </div>
-      <div class="grid gap-4 lg:grid-cols-2">
-        <% const secondary = ['salesVsPurchase', 'topRawMaterials'];
-           secondary.map(id => chartDefs.find(c => c.id === id)).filter(c => c && c !== heroChart).forEach(chart => { %>
-          <%- include('./chart-card', { c: chart, analyticsRange, chartI18n }) %>
-        <% }) %>
-      </div>
-      <details data-dashboard-more class="mt-4">
-        <summary class="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-accent"><%= t('dashboard_more_charts') %></summary>
-        <div class="mt-4 grid gap-4 lg:grid-cols-2">
-          <% chartDefs.filter(c => c !== heroChart && !secondary.includes(c.id)).forEach(chart => { %>
-            <%- include('./chart-card', { c: chart, analyticsRange, chartI18n }) %>
-          <% }) %>
-        </div>
-      </details>
-    </section>
-  <% } %>
-
-  <section id="dashboard-overview" tabindex="-1" class="scroll-mt-24">
-    <% if (isAdminUser) { %>
-      <div class="mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div class="px-2">
-          <h2 class="text-xl font-bold text-ink"><%= t("dashboard_business_overview") %></h2>
-          <p class="mt-1 text-xs text-slate-500"><%= t(rollingPeriod ? "dashboard_period_rolling_note" : "dashboard_period_calendar_note") %></p>
-        </div>
-        <nav class="inline-flex self-start rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold" aria-label="<%= t('dashboard_period') %>" data-dashboard-period>
-          <% ["rolling", "calendar"].forEach((mode) => { const active = dashboardPeriod.mode === mode; %>
-            <a href="?<%= new URLSearchParams({ periodMode: mode, analytics_period: 'custom', analytics_from: analyticsRange.from, analytics_to: analyticsRange.to }) %>" data-period-mode="<%= mode %>"<% if (active) { %> aria-current="page"<% } %> class="rounded-md px-3 py-1.5 transition <%= active ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700' %>"><%= t(mode === "rolling" ? "dashboard_rolling_period" : "dashboard_calendar_period") %></a>
-          <% }) %>
-        </nav>
-      </div>
-    <% } %>
-
-    <!-- ===== SECTION 1: Executive KPI cards (admin only) ===== -->
-    <% if (isAdminUser && (kpiCards.length || pipelineCards.length)) { %>
-      <div data-kpi-scope>
-        <div id="dashboard-metrics">
-        <%- include("../base/partials/kpi-card-grid", { cards: kpiCards, TONES, NOT_TRACKED, svg, mobileKpis: primaryKpis }) %>
-
-        <%# Order Pipeline — commitments, kept separate from revenue. %>
-        <% if (pipelineCards.length) { %>
-          <div class="mt-8" data-kpi-extra>
-            <div class="mb-3 flex items-center gap-3">
-              <h3 class="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500"><%= t("order_pipeline") %></h3>
-              <span class="h-px flex-1 bg-slate-200"></span>
-            </div>
-            <%- include("../base/partials/kpi-card-grid", { cards: pipelineCards, TONES, NOT_TRACKED, svg, mobileKpis: null }) %>
-            <p class="mt-3 text-xs text-slate-400"><%= t("order_pipeline_note") %></p>
-          </div>
-        <% } %>
-        </div>
-        <% if (kpiCards.length > primaryKpis.size || pipelineCards.length) { %>
-          <button type="button" class="hidden rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-accent" data-kpi-toggle data-expanded-label="<%= t('dashboard_fewer_metrics') %>" aria-controls="dashboard-metrics" aria-expanded="false"><%= t("dashboard_more_metrics") %></button>
-        <% } %>
-      </div>
-    <% } %>
-
-    <!-- Lightweight summary for non-admin users -->
-    <% if (!isAdminUser) { const s = (dashboard && dashboard.summary) || {}; %>
-      <div class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <% if (canApprovals) { %>
-          <a href="/administration/approvals" class="rounded-2xl border border-amber-100 bg-amber-50 p-5 transition hover:border-amber-200 hover:bg-amber-100/70">
-            <div class="text-[11px] uppercase tracking-[0.3em] text-amber-700"><%= t("pending_approvals") %></div>
-            <div class="mt-2 text-3xl font-semibold text-amber-900"><%= Number(s.pendingApprovals || 0) %></div>
-          </a>
-        <% } %>
-        <div class="rounded-2xl border border-blue-100 bg-blue-50 p-5">
-          <div class="text-[11px] uppercase tracking-[0.3em] text-blue-700"><%= t("vouchers_today") %></div>
-          <div class="mt-2 text-3xl font-semibold text-blue-900"><%= Number(s.vouchersToday || 0) %></div>
-        </div>
-        <div class="rounded-2xl border border-indigo-100 bg-indigo-50 p-5">
-          <div class="text-[11px] uppercase tracking-[0.3em] text-indigo-700"><%= t("md_changes_today") %></div>
-          <div class="mt-2 text-3xl font-semibold text-indigo-900"><%= Number(s.masterDataChangesToday || 0) %></div>
-        </div>
-        <div class="rounded-2xl border border-emerald-100 bg-emerald-50 p-5">
-          <div class="text-[11px] uppercase tracking-[0.3em] text-emerald-700"><%= t("total_logs_today") %></div>
-          <div class="mt-2 text-3xl font-semibold text-emerald-900"><%= Number(s.totalLogsToday || 0) %></div>
-        </div>
-      </div>
-    <% } %>
-  </section>
-
   <!-- ===== SECTION 2: Notifications & Alerts (admin only) ===== -->
-  <% if (isAdminUser && (alertItems.length || approvals)) { %>
-    <section id="alerts-panel" class="rounded-2xl border border-slate-200 bg-white/95 shadow-md">
+  <% if (showAlerts) { %>
+    <section id="alerts-panel" tabindex="-1" class="rounded-2xl border border-slate-200 bg-white/95 shadow-md">
       <details open data-mobile-collapsible>
         <summary class="flex cursor-pointer list-none items-center justify-between gap-2 border-b border-slate-200 px-4 py-4 sm:px-5 lg:cursor-default">
           <h3 class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-700"><%= t("alerts_needing_attention") %></h3>
@@ -450,6 +317,144 @@
           </div>
         <% } %>
       </div>
+      </details>
+    </section>
+  <% } %>
+
+  <section id="dashboard-overview" tabindex="-1" class="scroll-mt-24">
+    <% if (isAdminUser) { %>
+      <div class="mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div class="px-2">
+          <h2 class="text-xl font-bold text-ink"><%= t("dashboard_business_overview") %></h2>
+          <p class="mt-1 text-xs text-slate-500"><%= t(rollingPeriod ? "dashboard_period_rolling_note" : "dashboard_period_calendar_note") %></p>
+        </div>
+        <nav class="inline-flex self-start rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold" aria-label="<%= t('dashboard_period') %>" data-dashboard-period>
+          <% ["rolling", "calendar"].forEach((mode) => { const active = dashboardPeriod.mode === mode; %>
+            <a href="?<%= new URLSearchParams({ periodMode: mode, analytics_period: 'custom', analytics_from: analyticsRange.from, analytics_to: analyticsRange.to }) %>" data-period-mode="<%= mode %>"<% if (active) { %> aria-current="page"<% } %> class="rounded-md px-3 py-1.5 transition <%= active ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700' %>"><%= t(mode === "rolling" ? "dashboard_rolling_period" : "dashboard_calendar_period") %></a>
+          <% }) %>
+        </nav>
+      </div>
+    <% } %>
+
+    <!-- ===== SECTION 1: Executive KPI cards (admin only) ===== -->
+    <% if (isAdminUser && (kpiCards.length || pipelineCards.length)) { %>
+      <div data-kpi-scope>
+        <div id="dashboard-metrics">
+        <%- include("../base/partials/kpi-card-grid", { cards: kpiCards, TONES, NOT_TRACKED, svg, mobileKpis: primaryKpis }) %>
+
+        <%# Order Pipeline — commitments, kept separate from revenue. %>
+        <% if (pipelineCards.length) { %>
+          <div class="mt-8" data-kpi-extra>
+            <div class="mb-3 flex items-center gap-3">
+              <h3 class="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500"><%= t("order_pipeline") %></h3>
+              <span class="h-px flex-1 bg-slate-200"></span>
+            </div>
+            <%- include("../base/partials/kpi-card-grid", { cards: pipelineCards, TONES, NOT_TRACKED, svg, mobileKpis: null }) %>
+            <p class="mt-3 text-xs text-slate-400"><%= t("order_pipeline_note") %></p>
+          </div>
+        <% } %>
+        </div>
+        <% if (kpiCards.length > primaryKpis.size || pipelineCards.length) { %>
+          <button type="button" class="hidden rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-accent" data-kpi-toggle data-expanded-label="<%= t('dashboard_fewer_metrics') %>" aria-controls="dashboard-metrics" aria-expanded="false"><%= t("dashboard_more_metrics") %></button>
+        <% } %>
+      </div>
+    <% } %>
+
+    <!-- Lightweight summary for non-admin users -->
+    <% if (!isAdminUser) { const s = (dashboard && dashboard.summary) || {}; %>
+      <div class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <% if (canApprovals) { %>
+          <a href="/administration/approvals" class="rounded-2xl border border-amber-100 bg-amber-50 p-5 transition hover:border-amber-200 hover:bg-amber-100/70">
+            <div class="text-[11px] uppercase tracking-[0.3em] text-amber-700"><%= t("pending_approvals") %></div>
+            <div class="mt-2 text-3xl font-semibold text-amber-900"><%= Number(s.pendingApprovals || 0) %></div>
+          </a>
+        <% } %>
+        <div class="rounded-2xl border border-blue-100 bg-blue-50 p-5">
+          <div class="text-[11px] uppercase tracking-[0.3em] text-blue-700"><%= t("vouchers_today") %></div>
+          <div class="mt-2 text-3xl font-semibold text-blue-900"><%= Number(s.vouchersToday || 0) %></div>
+        </div>
+        <div class="rounded-2xl border border-indigo-100 bg-indigo-50 p-5">
+          <div class="text-[11px] uppercase tracking-[0.3em] text-indigo-700"><%= t("md_changes_today") %></div>
+          <div class="mt-2 text-3xl font-semibold text-indigo-900"><%= Number(s.masterDataChangesToday || 0) %></div>
+        </div>
+        <div class="rounded-2xl border border-emerald-100 bg-emerald-50 p-5">
+          <div class="text-[11px] uppercase tracking-[0.3em] text-emerald-700"><%= t("total_logs_today") %></div>
+          <div class="mt-2 text-3xl font-semibold text-emerald-900"><%= Number(s.totalLogsToday || 0) %></div>
+        </div>
+      </div>
+    <% } %>
+  </section>
+
+  <% if (isAdminUser && chartDefs.length) { %>
+    <section id="dashboard-analytics" tabindex="-1" class="scroll-mt-24">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2 px-2">
+        <h2 class="text-xl font-bold text-ink"><%= t("business_analytics") %></h2>
+        <div class="flex flex-wrap items-center gap-2">
+          <p class="text-xs text-slate-500"><%= t('all_branches') %> · <%= dashboardCurrency %></p>
+          <button type="button" hidden data-analytics-retry class="hidden rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-accent"><%= t("dashboard_retry") %></button>
+        </div>
+      </div>
+      <div data-financial-hero>
+        <div data-financial-toolbar>
+          <span class="text-sm font-semibold"><%= t('dashboard_financial_focus') %> · <%= dashboardCurrency %></span>
+          <details data-analytics-options>
+            <summary class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-accent"><span aria-hidden="true">▦</span> <span data-analytics-applied><%= formatDateDisplay(analyticsRange.from) %> – <%= formatDateDisplay(analyticsRange.to) %></span></summary>
+            <div data-analytics-popover>
+      <form data-analytics-filter class="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+        <div class="flex flex-wrap gap-2" role="group" aria-label="<%= t('date_range') %>">
+          <% [['today', 'today'], ['yesterday', 'yesterday'], ['last7', 'last_7_days'], ['last30', 'last_30_days'], ['week', 'dashboard_this_week'], ['month', 'this_month'], ['year', 'dashboard_this_year']].forEach(([key, label]) => { %>
+            <button type="button" data-analytics-preset="<%= key %>" aria-pressed="<%= analyticsRange.period === key %>" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><%= t(label) %></button>
+          <% }) %>
+        </div>
+        <div class="grid items-end gap-3 lg:grid-cols-2">
+          <div class="min-w-0"><%- include('../base/partials/report-date-range', { fromDate: analyticsRange.from, toDate: analyticsRange.to }) %></div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="submit" class="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white"><%= t('apply') %></button>
+            <button type="button" data-analytics-reset class="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-accent"><%= t('reset') %></button>
+            <p class="text-xs text-slate-500" data-analytics-draft-label aria-live="polite"><span dir="ltr"><%= formatDateDisplay(analyticsRange.from) %> – <%= formatDateDisplay(analyticsRange.to) %></span></p>
+          </div>
+        </div>
+
+
+      </form>
+            </div>
+          </details>
+        </div>
+      <p data-analytics-comparison class="mb-3 px-2 text-xs text-slate-500"></p>
+      <div class="mb-4 grid gap-3 sm:grid-cols-3" data-analytics-summary>
+        <% [['netProfit', canProfitAndLoss, 'pl_net_profit_before_tax'], ['sales', canSales, 'dashboard_sales_value'], ['purchases', canPurchase, 'dashboard_purchase_invoice_value'], ['margin', canProfitAndLoss, 'dashboard_margin']].forEach(([key, show, label]) => { if (!show) return; %>
+          <article class="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
+            <h3 class="text-xs font-semibold text-slate-600"><%= t(label) %></h3>
+            <p class="mt-1 text-xl font-bold text-ink" data-summary-value="<%= key %>"><%= t('loading') %></p>
+            <p class="mt-1 text-xs text-slate-500" data-summary-change="<%= key %>"></p>
+          </article>
+        <% }) %>
+      </div>
+        <div data-financial-focus role="group" aria-label="<%= t('dashboard_financial_focus') %>">
+          <% [['netProfitBeforeTax', 'dashboard_profit_short'], ['revenue', 'sales'], ['costs', 'dashboard_costs_short']].filter(([key]) => canFinancial && (canProfitAndLoss || key === 'costs')).forEach(([key, label], i) => { %>
+            <button type="button" data-financial-series="<%= key %>" aria-pressed="<%= i === 0 %>" class="rounded-lg px-3 py-2 text-sm font-semibold"><%= t(label) %></button>
+          <% }) %>
+        </div>
+        <% const heroChart = chartDefs.find(c => c.id === 'revenueVsExpenses') || chartDefs[0]; %>
+        <%- include('./chart-card', { c: heroChart, analyticsRange, chartI18n }) %>
+      </div>
+      <div data-analytics-meta class="mb-4 flex flex-wrap items-center justify-between gap-2 px-2">
+        <p data-analytics-message role="status" aria-live="polite" class="text-xs text-slate-500"></p>
+        <span class="text-xs text-slate-500" title="<%= t('dashboard_analytics_scope') %>"><%= t('dashboard_analytics_scope_short') %></span>
+      </div>
+      <div class="grid gap-4 lg:grid-cols-2">
+        <% const secondary = ['salesVsPurchase', 'topRawMaterials'];
+           secondary.map(id => chartDefs.find(c => c.id === id)).filter(c => c && c !== heroChart).forEach(chart => { %>
+          <%- include('./chart-card', { c: chart, analyticsRange, chartI18n }) %>
+        <% }) %>
+      </div>
+      <details data-dashboard-more class="mt-4">
+        <summary class="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-accent"><%= t('dashboard_more_charts') %></summary>
+        <div class="mt-4 grid gap-4 lg:grid-cols-2">
+          <% chartDefs.filter(c => c !== heroChart && !secondary.includes(c.id)).forEach(chart => { %>
+            <%- include('./chart-card', { c: chart, analyticsRange, chartI18n }) %>
+          <% }) %>
+        </div>
       </details>
     </section>
   <% } %>
@@ -651,7 +656,7 @@
       if (!sections) return;
       const edge = sections.getBoundingClientRect().bottom + 24;
       let nearest = -Infinity;
-      let current = sectionLinks.find(link => link.hash === '#dashboard-analytics') || sectionLinks[0];
+      let current = sectionLinks[0];
       sectionLinks.forEach((link) => {
         const target = document.getElementById(link.hash.slice(1));
         if (target) { const top = target.getBoundingClientRect().top; if (top <= edge && top > nearest) { nearest = top; current = link; } }
@@ -667,6 +672,7 @@
       const target = document.getElementById(link.hash.slice(1));
       if (!target) return;
       event.preventDefault();
+      target.querySelector("details[data-mobile-collapsible]")?.setAttribute("open", "");
       target.focus({ preventScroll: true });
       target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
       history.replaceState(null, '', link.hash);
@@ -760,6 +766,8 @@
     const topProductSeries = (id, data) => measureFor(id) === "dozens" ? data.byDozens : data;
     const compact = (v) => {
       const a = Math.abs(Number(v) || 0);
+      if (a >= 1e12) return (v / 1e12).toFixed(a >= 1e13 ? 0 : 1) + "T";
+      if (a >= 1e9) return (v / 1e9).toFixed(a >= 1e10 ? 0 : 1) + "B";
       if (a >= 1e6) return (v / 1e6).toFixed(a >= 1e7 ? 0 : 1) + "M";
       if (a >= 1e3) return (v / 1e3).toFixed(a >= 1e5 ? 0 : 1) + "K";
       return nf.format(v);
@@ -884,17 +892,6 @@
     } } };
 
     const RENDER = {
-      salesTrend(Chart, id, d) {
-        if (!d) return setState(id, I18N.noAccess);
-        const labels = (d.labels || []).map(fmtBucket);
-        destroy(id);
-        charts[id] = new Chart(canvasFor(id).getContext("2d"), {
-          type: "line",
-          data: { labels, datasets: [{ label: I18N.sales, data: d.values || [], borderColor: PALETTE.emerald, backgroundColor: alpha(PALETTE.emerald, 0.12), borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0, fill: true }] },
-          options: commonOpts(id, { scales: { x: catAxis, y: linearAxis } }),
-        });
-        setState(id, null);
-      },
       salesVsPurchase(Chart, id, d) {
         if (!d) return setState(id, I18N.noAccess);
         const labels = (d.labels || []).map(fmtBucket);
@@ -915,16 +912,34 @@
         if (!d) return setState(id, I18N.noAccess);
         const labels = (d.labels || []).map(fmtBucket);
         destroy(id);
+        const mobile = window.matchMedia('(max-width: 639px)').matches;
+        // Sales may be several orders of magnitude smaller than ledger costs.
+        // Give it a separately labelled linear axis without modifying the PKR values.
+        const splitSalesAxis = !mobile && Boolean(d.revenue?.length)
+          && [d.cogs, d.expense, d.netProfitBeforeTax].some(values => values?.length);
         const financialKeys = ['revenue', 'costs', 'costs', 'netProfitBeforeTax'];
+        const scales = { x: catAxis, y: linearAxis };
+        if (splitSalesAxis) {
+          scales.y = {
+            ...linearAxis, position: 'left', display: 'auto',
+            title: { display: true, text: `${I18N.costs} / ${I18N.profit} (${I18N.currency})`, color: tickColor, font: chartFont },
+          };
+          scales.sales = {
+            ...linearAxis, type: 'linear', position: 'right', display: 'auto',
+            grid: { drawOnChartArea: false },
+            ticks: { ...linearAxis.ticks, color: PALETTE.emerald },
+            title: { display: true, text: `${I18N.revenue} (${I18N.currency})`, color: PALETTE.emerald, font: chartFont },
+          };
+        }
         charts[id] = new Chart(canvasFor(id).getContext("2d"), {
           type: "line",
           data: { labels, datasets: [
-            { label: I18N.revenue, data: d.revenue || [], borderColor: PALETTE.emerald, backgroundColor: "transparent", borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0 },
-            { label: I18N.cogs, data: d.cogs || [], borderColor: PALETTE.amber, backgroundColor: "transparent", borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0 },
-            { label: I18N.expense, data: d.expense || [], borderColor: PALETTE.rose, backgroundColor: "transparent", borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0 },
-            { label: I18N.netProfitBeforeTax, data: d.netProfitBeforeTax || [], borderColor: PALETTE.indigo, backgroundColor: "transparent", borderWidth: 3, borderDash: [6, 3], pointRadius: 2, pointHoverRadius: 5, tension: 0 },
-          ].map((series, i) => ({ ...series, hidden: window.matchMedia('(max-width: 639px)').matches && financialKeys[i] !== financialSeries })).filter((series) => series.data.length) },
-          options: commonOpts(id, { plugins: { legend: { display: true, position: "bottom", labels: { boxWidth: 12, font: chartFont, color: tickColor } } }, scales: { x: catAxis, y: linearAxis } }),
+            { label: I18N.revenue, data: d.revenue || [], yAxisID: splitSalesAxis ? "sales" : "y", borderColor: PALETTE.emerald, backgroundColor: "transparent", borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0 },
+            { label: I18N.cogs, data: d.cogs || [], yAxisID: "y", borderColor: PALETTE.amber, backgroundColor: "transparent", borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0 },
+            { label: I18N.expense, data: d.expense || [], yAxisID: "y", borderColor: PALETTE.rose, backgroundColor: "transparent", borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0 },
+            { label: I18N.netProfitBeforeTax, data: d.netProfitBeforeTax || [], yAxisID: "y", borderColor: PALETTE.indigo, backgroundColor: "transparent", borderWidth: 3, borderDash: [6, 3], pointRadius: 2, pointHoverRadius: 5, tension: 0 },
+          ].map((series, i) => ({ ...series, hidden: mobile && financialKeys[i] !== financialSeries })).filter((series) => series.data.length) },
+          options: commonOpts(id, { plugins: { legend: { display: true, position: "bottom", labels: { boxWidth: 12, font: chartFont, color: tickColor } } }, scales }),
         });
         setState(id, null);
       },
