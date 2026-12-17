@@ -224,15 +224,15 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
         .join("erp.items as i", "i.id", "vl.item_id")
         .where({ "vh.status": "APPROVED", "vh.voucher_type_code": "PI", "vl.line_kind": "ITEM", "i.item_type": "RM" })
         .whereBetween("vh.voucher_date", [fromKey, toKey])
-        .groupBy("i.id", "i.code", "i.name", "i.name_ur")
-        .select("i.id", "i.code", "i.name", "i.name_ur")
+        .groupBy("i.id", "i.name", "i.name_ur")
+        .select("i.id", "i.name", "i.name_ur")
         .sum("vl.amount as value")
         .havingRaw("SUM(vl.amount) > 0")
         .orderBy("value", "desc").orderBy("i.id", "asc")
         .limit(10).timeout(12000, { cancel: true });
       return {
-        labels: rows.map((row) => [row.code, row.name].filter(Boolean).join(' · ')),
-        labels_ur: rows.map((row) => [row.code, row.name_ur || row.name].filter(Boolean).join(' · ')),
+        labels: rows.map((row) => row.name || row.name_ur || ''),
+        labels_ur: rows.map((row) => row.name_ur || row.name || ''),
         itemIds: rows.map((row) => Number(row.id)),
         values: rows.map((row) => toNumber(row.value)),
         hasData: rows.length > 0,
