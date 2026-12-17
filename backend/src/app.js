@@ -38,7 +38,9 @@ const {
   retryQueuedWhatsAppNotifications,
 } = require("./utils/payment-notification-retry");
 
+const { createStylesheetAssetUrls } = require("./services/administration/stylesheet-assets-service");
 const app = express();
+app.locals.stylesheetAssetUrls = createStylesheetAssetUrls();
 
 const jsonBodyLimit = process.env.HTTP_JSON_LIMIT || "1mb";
 const formBodyLimit = process.env.HTTP_FORM_LIMIT || "1mb";
