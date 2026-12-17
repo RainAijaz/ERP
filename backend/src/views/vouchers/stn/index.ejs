@@ -1814,7 +1814,7 @@
       loadVoucherButton.addEventListener('click', () => {
         const voucherNo = Number(voucherNoInput?.value || 0);
         if (!Number.isInteger(voucherNo) || voucherNo <= 0) return;
-        window.location.href = `${basePath}?voucher_no=${voucherNo}&view=1`;
+        window.location.href = window.__erpBranchUrl(`${basePath}?voucher_no=${voucherNo}&view=1`);
       });
     }
 

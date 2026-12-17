@@ -2095,7 +2095,7 @@
   const loadVoucher = (value) => {
     const no = Number(value || 0);
     if (!Number.isInteger(no) || no <= 0) return;
-    window.location.href = `${"<%= basePath || '' %>"}?voucher_no=${no}&view=1`;
+    window.location.href = window.__erpBranchUrl(`${"<%= basePath || '' %>"}?voucher_no=${no}&view=1`);
   };
 
   form.querySelector("[data-voucher-no-input]")?.addEventListener("keydown", (e) => {

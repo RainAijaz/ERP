@@ -2340,7 +2340,7 @@
       if (!Number.isInteger(voucherNo) || voucherNo <= 0) return;
       const url = `${window.location.pathname}?voucher_no=${voucherNo}&view=1`;
       if (typeof window.erpLoadingOverlay?.show === "function") window.erpLoadingOverlay.show({ context: "page" });
-      window.location.assign(url);
+      window.location.assign(window.__erpBranchUrl(url));
     });
 
     const deleteForm = document.querySelector("[data-delete-voucher-form]");

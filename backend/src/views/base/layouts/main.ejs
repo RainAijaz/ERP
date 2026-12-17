@@ -447,6 +447,7 @@
         const shouldPreserveDraft = hasUiError || hasStickyUiNotice;
 
         const params = new URLSearchParams(window.location.search || "");
+        if (window.__branchRefreshRedirecting) return;
         const hasVoucherContext = params.has("voucher_no") || String(params.get("view") || "") === "1";
         if (!hasVoucherContext) return;
 
@@ -471,7 +472,7 @@
         } catch (err) {
           // ignore
         }
-        window.location.replace(`${path}?new=1`);
+        window.location.replace(window.__erpBranchUrl(`${path}?new=1`));
       })();
     </script>
     <script>
@@ -754,13 +755,13 @@
                 return;
               }
               if (payload && payload.redirectUrl) {
-                window.location.assign(String(payload.redirectUrl));
+                window.location.assign(window.__erpBranchUrl(String(payload.redirectUrl)));
                 return;
               }
             }
 
             const nextUrl = String(response.url || "").trim();
-            window.location.assign(nextUrl || (form.action || window.location.href));
+            window.location.assign(window.__erpBranchUrl(nextUrl || (form.action || window.location.href)));
           } catch (err) {
             window.showVoucherError(genericError);
           } finally {

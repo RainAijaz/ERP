@@ -754,7 +754,7 @@
     const loadVoucherByNo = (voucherNo) => {
       const n = Number(voucherNo || 0);
       if (!Number.isInteger(n) || n <= 0) return;
-      window.location.href = `${window.location.pathname}?voucher_no=${n}&view=1`;
+      window.location.href = window.__erpBranchUrl(`${window.location.pathname}?voucher_no=${n}&view=1`);
     };
 
     form.querySelector('[data-load-voucher]')?.addEventListener('click', () => {

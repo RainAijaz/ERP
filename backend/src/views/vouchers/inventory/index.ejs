@@ -1077,7 +1077,7 @@
 				const voucherNo = toInt(voucherNoInput?.value);
 				if (!voucherNo) return;
 				if (typeof window.erpLoadingOverlay?.show === "function") window.erpLoadingOverlay.show({ context: "page" });
-				window.location.href = `${basePath}?voucher_no=${voucherNo}&view=1`;
+				window.location.href = window.__erpBranchUrl(`${basePath}?voucher_no=${voucherNo}&view=1`);
 			});
 		}
 

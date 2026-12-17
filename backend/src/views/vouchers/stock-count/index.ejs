@@ -1636,7 +1636,7 @@
 			loadVoucherButton.addEventListener("click", () => {
 				const voucherNo = toInt(voucherNoInput?.value);
 				if (!voucherNo) return;
-				window.location.href = `${basePath}?voucher_no=${voucherNo}&view=1`;
+				window.location.href = window.__erpBranchUrl(`${basePath}?voucher_no=${voucherNo}&view=1`);
 			});
 		}
 

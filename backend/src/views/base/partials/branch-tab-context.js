@@ -6,30 +6,64 @@
     try { const url = new URL(value, location.href); return url.origin === location.origin && /^https?:$/.test(url.protocol) && !url.pathname.startsWith('/auth/') ? url : null; }
     catch (_) { return null; }
   };
+  const preferred = String(<%- JSON.stringify(typeof preferredBranchId !== 'undefined' ? preferredBranchId : branchId || '') %>);
+  const navigation = performance.getEntriesByType('navigation')[0];
+  const reloaded = navigation?.type === 'reload' || (!navigation && performance.navigation?.type === 1);
+  // Refresh explicitly adopts the latest authorized shared preference. Until
+  // then an existing document's requests/saves keep its displayed branch.
+  if (reloaded && /^\d+$/.test(preferred) && preferred !== branch) {
+    const next = new URL(location.href);
+    next.searchParams.set('branch_id', preferred);
+    next.searchParams.delete('branch_switch');
+    if (next.searchParams.has('filter_branch_id')) next.searchParams.set('filter_branch_id', preferred);
+    if (next.pathname.startsWith('/vouchers/')) {
+      next.searchParams.delete('voucher_no');
+      next.searchParams.delete('view');
+      next.searchParams.delete('open_gate_pass');
+      next.searchParams.set('new', '1');
+    }
+    window.__branchRefreshRedirecting = true;
+    location.replace(next.href);
+    return;
+  }
   const current = new URL(location.href);
   current.searchParams.set('branch_id', branch);
+  current.searchParams.delete('branch_switch');
   history.replaceState(history.state, '', current.pathname + current.search + current.hash);
 
-  // Branch selection belongs to this document. No localStorage broadcast and
-  // no storage listener: another tab can never navigate this page.
+  // Never broadcast a navigation to other tabs. A manual reload may adopt
+  // the shared preference, but a background tab retains its current document.
   window.__changeActiveBranch = (value) => {
     if (!/^\d+$/.test(String(value)) || String(value) === branch) return;
     const url = new URL(location.href);
     url.searchParams.set('branch_id', value);
+    url.searchParams.set('branch_switch', '1');
     if (url.searchParams.has('filter_branch_id')) url.searchParams.set('filter_branch_id', value);
     location.assign(url.href);
+  };
+  window.__erpBranchUrl = (value) => {
+    const url = localUrl(value);
+    if (!url) return value;
+    url.searchParams.delete('branch_switch');
+    if (!url.searchParams.has('branch_id')) url.searchParams.set('branch_id', branch);
+    return url.pathname + url.search + url.hash;
   };
   const pinLink = (event) => {
     const link = event.target.closest?.('a[href]');
     if (!link || link.hasAttribute('download') || link.getAttribute('href').startsWith('#')) return;
     const url = localUrl(link.href);
-    if (!url || url.searchParams.has('branch_id')) return;
-    url.searchParams.set('branch_id', branch);
+    if (!url) return;
+    url.searchParams.delete('branch_switch');
+    if (!url.searchParams.has('branch_id')) url.searchParams.set('branch_id', branch);
     link.href = url.href;
   };
   ['click', 'auxclick', 'contextmenu'].forEach(type => document.addEventListener(type, pinLink, true));
   const pinForm = (form) => {
-    if (!(form instanceof HTMLFormElement) || !localUrl(form.action)) return;
+    if (!(form instanceof HTMLFormElement)) return;
+    const action = localUrl(form.action);
+    if (!action) return;
+    action.searchParams.delete('branch_switch');
+    form.action = action.href;
     if (!form.querySelector('[name="branch_id"]')) {
       const input = document.createElement('input');
       input.type = 'hidden'; input.name = 'branch_id'; input.value = branch;

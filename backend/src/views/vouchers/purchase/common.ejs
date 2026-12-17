@@ -1976,7 +1976,7 @@
       const n = Number(voucherNo || 0);
       if (!Number.isInteger(n) || n <= 0) return;
       if (typeof window.erpLoadingOverlay?.show === "function") window.erpLoadingOverlay.show({ context: "page" });
-      window.location.href = `${"<%= basePath || '' %>"}?voucher_no=${n}&view=1`;
+      window.location.href = window.__erpBranchUrl(`${"<%= basePath || '' %>"}?voucher_no=${n}&view=1`);
     };
 
     form.querySelector("[data-voucher-no-input]")?.addEventListener("keydown", (event) => {

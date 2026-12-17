@@ -108,7 +108,15 @@ module.exports = async (req, res, next) => {
   };
 
   const cookies = parseCookies(req);
-  if (String(cookies.active_branch_id || "") !== String(activeBranch || "")) {
+  const cookieBranch = toNumber(cookies.active_branch_id);
+  const cookieIsAllowed = branchIds.includes(cookieBranch);
+  // Only a deliberate navbar selection changes the shared preference. Reads,
+  // AJAX and saves from an older tab must not overwrite a newer choice.
+  const explicitSwitch = req.method === "GET" && req.query?.branch_switch === "1"
+    && req.get("sec-fetch-mode") === "navigate"
+    && toNumber(req.query?.branch_id) === activeBranch;
+  res.locals.preferredBranchId = explicitSwitch || !cookieIsAllowed ? activeBranch : cookieBranch;
+  if ((explicitSwitch || !cookieIsAllowed) && String(cookies.active_branch_id || "") !== String(activeBranch || "")) {
     setCookie(res, "active_branch_id", activeBranch ? String(activeBranch) : "", {
       path: "/",
       sameSite: "Lax",
