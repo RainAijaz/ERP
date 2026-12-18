@@ -1143,3 +1143,16 @@ html body [data-financial-hero] [data-summary-change] { font-size:.75rem; }
 
 html.dark [data-financial-hero] [data-dashboard-chart-card] { background:#162336; }
 html.dark [data-financial-hero] [data-dashboard-chart-card] h3, html.dark [data-financial-hero] [data-dashboard-chart-card] footer a { color:#b8c7d9; }
+
+/* Keep approval controls together in table rows; phones retain wrapping cards. */
+@media screen and (min-width: 1024px) {
+  [data-approvals-page] [data-approval-actions] {
+    white-space: nowrap;
+  }
+  [data-approvals-page] [data-approval-actions] > div {
+    flex-wrap: nowrap;
+  }
+  [data-approvals-page] [data-approval-actions] form {
+    flex-shrink: 0;
+  }
+}
