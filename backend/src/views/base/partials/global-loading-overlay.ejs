@@ -198,6 +198,9 @@
       hide: hideLoading,
     };
 
+    // Forms that update in place prevent submission in their own handler.
+    // Observe the bubbling event so those handlers can cancel navigation before
+    // we show an overlay that would otherwise survive the AJAX response.
     document.addEventListener(
       "submit",
       (event) => {
@@ -212,7 +215,7 @@
           source: form,
         });
       },
-      true,
+      false,
     );
 
     document.addEventListener(
@@ -255,3 +258,4 @@
     });
   })();
 </script>
+

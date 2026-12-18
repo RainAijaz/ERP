@@ -2372,11 +2372,13 @@ const applyBranchScope = (query, column, filters) => {
 };
 
 const readProfitLossRows = (query, { db, bucketFormat }, dateColumn) => {
+  // Totals (including the dashboard's previous period) need the same bound as
+  // bucketed charts; an unbounded comparison holds up the entire response.
+  query.timeout(12000, { cancel: true });
   if (!bucketFormat) return query.first().then((row) => [row]);
   return query
     .select(db.raw("to_char(??, ?) as bucket", [dateColumn, bucketFormat]))
-    .groupBy("bucket")
-    .timeout(12000, { cancel: true });
+    .groupBy("bucket");
 };
 
 const getProfitLossSalesByPeriod = async (filters, period) => {
@@ -3150,3 +3152,4 @@ module.exports = {
   localizedNameSql,
   updateBankVoucherLineStatus,
 };
+
