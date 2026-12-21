@@ -30,6 +30,7 @@
   const canSupplierBalances = gate("REPORT", "supplier_balances");
   const canInventory = gate("REPORT", "stock_quantity") || gate("REPORT", "stock_ledger");
   const canProduction = gate("REPORT", "production_report");
+  const canProductionWip = gate("REPORT", "department_wip_balances_report");
   const canPurchase = gate("REPORT", "purchase_report");
   const canReturnables = gate("REPORT", "pending_returnables") || gate("REPORT", "overdue_returnables_report");
   const canApprovals = gate("SCREEN", "administration.approvals");
@@ -112,7 +113,7 @@
 
   // ---- Alert definitions -------------------------------------------------
   const alertItems = [
-    { show: canCustomerBalances, href: "/reports/sales/customer-balances",     label: t("overdue_customer_invoices"),        count: alerts.overdueReceivables,       tone: "rose",  icon: "warn" },
+    { show: canCustomerBalances, href: "/reports/sales/customer-balances",     label: t("overdue_customer_invoices"), note: t("dashboard_overdue_receipts_note"), count: alerts.overdueReceivables, tone: "rose", icon: "warn" },
     { show: canSupplierBalances, href: "/reports/purchases/supplier-balances", label: t("overdue_supplier_bills"),           count: alerts.overduePayables,          tone: "rose",  icon: "warn", tracked: false },
     { show: canInventory,        href: "/reports/inventory/stock-balances",    label: t("raw_materials_below_min"),          count: alerts.rawMaterialsBelowMin,     tone: "amber", icon: "box" },
     { show: true,                href: "/hr-payroll",                          label: t("employees_absent_today"),           count: alerts.employeesAbsent,          tone: "slate", icon: "users", tracked: false },
@@ -166,7 +167,7 @@
         { type: "grouping", label: t("dashboard_product_grouping"), options: [{ key: "sku", label: t("sku") }, { key: "article", label: t("article") }] },
         { type: "measure", label: t("dashboard_product_measure"), options: [{ key: "amount", label: t("amount") }, { key: "dozens", label: t("dozens") }] },
       ] },
-    { id: "productionByStage",    show: canProduction,                             title: t("production_by_stage"),  href: "/reports/production/production-report" },
+    { id: "productionPending", show: canProductionWip, title: t("dashboard_production_pending"), href: "/reports/production/department-wip-balances", snapshot: true, note: t("dashboard_production_pending_note") },
     { id: "inventoryStatus",      show: canInventory,                              title: t("inventory_status"),     href: gate("REPORT", "stock_quantity") ? "/reports/inventory/stock-balances" : "/reports/inventory/stock-ledger", snapshot: true },
     { id: "receivablesVsPayables", show: canCustomerBalances || canSupplierBalances, title: t("receivables_vs_payables"), href: canCustomerBalances ? "/reports/sales/customer-balances" : "/reports/purchases/supplier-balances", snapshot: true },
   ].filter((c) => c.show);
@@ -196,7 +197,10 @@
     purchaseLabel: t("dashboard_purchase_invoice_value"),
     receivable: t("accounts_receivable"),
     payable: t("accounts_payable"),
-    production: t("dashboard_completed_pairs"),
+    production: t("dashboard_pending_pairs"),
+    totalWaiting: t("dashboard_total_waiting"),
+    oldestWaiting: t("dashboard_oldest_waiting"),
+    days: t("dashboard_waiting_days_unit"),
     unassigned: t("dashboard_stage_unassigned"),
     apply: t("apply"),
     amountLabel: t("amount"),
@@ -277,6 +281,9 @@
                 <!-- Wraps to two lines rather than truncating: "Purchase Orders
                      Awaiting Receipt" was unreadable as "Purchase Orders Awai…". -->
                 <div class="text-sm font-medium text-slate-800"><%= item.label %></div>
+                <% if (item.note) { %>
+                  <div class="mt-1 text-xs text-slate-500"><%= item.note %></div>
+                <% } %>
                 <% if (!isTracked) { %>
                   <div class="text-xs text-slate-400"><%= item.tracked === false ? NOT_TRACKED : t("dashboard_unavailable") %></div>
                 <% } %>
@@ -832,6 +839,9 @@
         canvas.style.visibility = msg ? "hidden" : "visible";
         canvas.setAttribute("aria-hidden", msg ? "true" : "false");
       }
+      if (id === 'productionPending' && msg) {
+        root.querySelector('[data-production-summary]')?.classList.add('hidden');
+      }
     };
     const drill = (id, index) => {
       const cv = canvasFor(id);
@@ -839,6 +849,9 @@
       const url = new URL(cv.dataset.href, window.location.origin);
       if (id === 'topRawMaterials' && lastData[id]?.itemIds?.[index]) {
         url.searchParams.set('raw_material_ids', lastData[id].itemIds[index]);
+      }
+      if (id === 'productionPending' && lastData[id]?.departmentIds?.[index]) {
+        url.searchParams.set('department_ids', lastData[id].departmentIds[index]);
       }
       window.location.href = url.pathname + url.search;
     };
@@ -999,7 +1012,7 @@
         });
         setState(id, null);
       },
-      productionByStage(Chart, id, d) {
+      productionPending(Chart, id, d) {
         if (!d) return setState(id, I18N.noAccess);
         if (!d.labels || !d.labels.length) return setState(id, I18N.noData);
         const labels = d.labels.map((name, index) => (locale.startsWith("ur") ? d.labels_ur?.[index] || name : name) || I18N.unassigned);
@@ -1007,8 +1020,15 @@
         charts[id] = new Chart(canvasFor(id).getContext("2d"), {
           type: "bar",
           data: { labels, datasets: [{ label: I18N.production, data: d.values || [], backgroundColor: alpha(PALETTE.indigo, 0.85), borderColor: PALETTE.indigo, borderWidth: 0, borderRadius: 4, barPercentage: 0.7, categoryPercentage: 0.8 }] },
-          options: commonOpts(id, { indexAxis: "y", scales: { x: linearAxis, y: horizontalCategoryAxis } }),
+          options: commonOpts(id, { indexAxis: "y", scales: { x: linearAxis, y: horizontalCategoryAxis }, plugins: {
+            tooltip: { callbacks: { afterLabel: (context) => `${I18N.oldestWaiting}: ${nf.format(d.waitingDays?.[context.dataIndex] || 0)} ${I18N.days}` } },
+          } }),
         });
+        const summary = root.querySelector('[data-production-summary]');
+        if (summary) {
+          summary.textContent = `${I18N.totalWaiting}: ${nf.format(d.totalPairs || 0)} ${I18N.pairs} · ${I18N.oldestWaiting}: ${nf.format(d.longestWaitDays || 0)} ${I18N.days}`;
+          summary.classList.remove('hidden');
+        }
         setState(id, null);
       },
       inventoryStatus(Chart, id, d) {
@@ -1055,7 +1075,7 @@
       if (data?.error) { showRetry(true); return setState(id, I18N.error); }
       if (data?.hasData === false) return setState(id, I18N.noData);
       try {
-        if (["topProducts", "productionByStage", "topRawMaterials"].includes(id) && data) {
+        if (["topProducts", "productionPending", "topRawMaterials"].includes(id) && data) {
           const series = id === "topProducts" ? topProductSeries(id, data) : data;
           const count = Array.isArray(series?.labels) ? series.labels.length : 0;
           const minimum = window.matchMedia("(min-width: 640px)").matches ? 260 : 240;

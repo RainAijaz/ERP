@@ -12,6 +12,7 @@ const { createTaskQueue } = require("../../utils/task-queue");
 const { resolveDashboardPeriod } = require("./dashboard-period-service");
 const { buildLowStockMaterialsQuery } = require("./dashboard-inventory-service");
 const { getProfitLossPeriods } = require("../financial/report-service");
+const { buildProductionWipSummaryQuery } = require("../production/production-wip-summary-service");
 const runChartQuery = createTaskQueue(4);
 
 const toNumber = (value) => {
@@ -90,7 +91,7 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
   const canPurchase = getCan(can, "REPORT", "purchase_report");
   const canRevenue = getCan(can, "REPORT", "profit_and_loss");
   const canFinancial = canRevenue || getCan(can, "REPORT", "expense_trends");
-  const canProduction = getCan(can, "REPORT", "production_report");
+  const canProductionWip = getCan(can, "REPORT", "department_wip_balances_report");
   const canInventory =
     getCan(can, "REPORT", "stock_quantity") || getCan(can, "REPORT", "stock_ledger");
   const canCustomerBalances = getCan(can, "REPORT", "customer_balances");
@@ -259,28 +260,18 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
       netProfit: profit ? toNumber(profit.get(undefined)?.netProfitBeforeTax) : null };
   });
 
-  // ---- 3) Production by Stage (horizontal bar) ----------------------------
-  const productionByStage = () =>
-    safe("productionByStage", { labels: [], labels_ur: [], values: [] }, async () => {
-      // Stage throughput comes from DCVs, as in the production control report.
-      // FG completion vouchers are a separate operation and must not double it.
-      const rows = await knex("erp.voucher_line as vl")
-        .join("erp.voucher_header as vh", "vh.id", "vl.voucher_header_id")
-        .join("erp.dcv_header as dh", "dh.voucher_id", "vh.id")
-        .leftJoin("erp.dcv_line as dl", "dl.voucher_line_id", "vl.id")
-        .leftJoin("erp.production_stages as ps", "ps.id", knex.raw("COALESCE(dl.stage_id, dh.stage_id)"))
-        .where({ "vh.voucher_type_code": "DCV", "vh.status": "APPROVED", "vl.line_kind": "SKU" })
-        .whereBetween("vh.voucher_date", [fromKey, toKey])
-        .groupBy("ps.id", "ps.name", "ps.name_ur")
-        .select("ps.name", "ps.name_ur")
-        .select(knex.raw("COALESCE(SUM(COALESCE(NULLIF(vl.meta->>'total_pairs','')::numeric, CASE WHEN UPPER(COALESCE(vl.meta->>'unit','')) = 'DZN' THEN vl.qty * 12 ELSE vl.qty END)),0) as v"))
-        .orderBy("v", "desc")
-        .orderBy("ps.id", "asc")
-        .timeout(12000, { cancel: true });
+  // ---- 3) Pending production by department (current snapshot) ------------
+  const productionPending = () =>
+    safe("productionPending", { labels: [], labels_ur: [], values: [] }, async () => {
+      const rows = await buildProductionWipSummaryQuery(knex, { asOf: snapshotKey });
       return {
         labels: rows.map((r) => r.name),
         labels_ur: rows.map((r) => r.name_ur || r.name),
-        values: rows.map((r) => toNumber(r.v)),
+        values: rows.map((r) => toNumber(r.pending_pairs)),
+        departmentIds: rows.map((r) => Number(r.department_id)),
+        waitingDays: rows.map((r) => toNumber(r.waiting_days)),
+        totalPairs: rows.reduce((total, r) => total + toNumber(r.pending_pairs), 0),
+        longestWaitDays: Math.max(0, ...rows.map((r) => toNumber(r.waiting_days))),
       };
     });
 
@@ -405,7 +396,7 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
     salesVsPurchaseData,
     revenueVsExpensesData,
     profitTrendData,
-    productionByStageData,
+    productionPendingData,
     inventoryStatusData,
     topProductsData,
     receivablesVsPayablesData,
@@ -416,7 +407,7 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
     canSales || canPurchase ? salesVsPurchase() : Promise.resolve(null),
     canFinancial ? revenueVsExpenses() : Promise.resolve(null),
     canRevenue ? profitTrend() : Promise.resolve(null),
-    canProduction ? productionByStage() : Promise.resolve(null),
+    canProductionWip ? productionPending() : Promise.resolve(null),
     canInventory ? inventoryStatus() : Promise.resolve(null),
     canSales ? topProducts() : Promise.resolve(null),
     canCustomerBalances || canSupplierBalances ? receivablesVsPayables() : Promise.resolve(null),
@@ -448,7 +439,7 @@ const loadDashboardCharts = async ({ knex, req, can, from, to }) => {
       salesVsPurchase: salesVsPurchaseData,
       revenueVsExpenses: revenueVsExpensesData,
       profitTrend: profitTrendData,
-      productionByStage: productionByStageData,
+      productionPending: productionPendingData,
       inventoryStatus: inventoryStatusData,
       topProducts: topProductsData,
       receivablesVsPayables: receivablesVsPayablesData,
