@@ -23,6 +23,7 @@ const {
 const { createTaskQueue } = require("../../utils/task-queue");
 const { resolveDashboardPeriod } = require("./dashboard-period-service");
 const { buildLowStockMaterialsQuery } = require("./dashboard-inventory-service");
+const { buildOverdueCustomerInvoiceCountQuery } = require("../financial/receivable-aging-service");
 
 // Bound concurrent KPI queries across dashboard requests to protect the pool.
 const runMetricQuery = createTaskQueue(6);
@@ -335,16 +336,10 @@ const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardP
       .count("* as count")
       .first();
 
+  // CREDIT is the original sale type, not its current settlement status.
+  // Reconcile paid/part-paid invoices to approved cash/bank/JV/return entries.
   const overdueReceivables = () =>
-    knex("erp.sales_header as sh")
-      .join("erp.voucher_header as vh", "vh.id", "sh.voucher_id")
-      .where("sh.payment_type", "CREDIT")
-      .whereNotNull("sh.payment_due_date")
-      .where("sh.payment_due_date", "<", todayKey)
-      .where("vh.status", "APPROVED")
-      .modify((qb) => applyBranchScope(req, qb, "vh.branch_id"))
-      .count("* as count")
-      .first();
+    buildOverdueCustomerInvoiceCountQuery(knex, { asOf: todayKey });
 
   // Overdue returnables: outward (RDV) lines still not fully returned whose
   // expected return date has passed. Mirrors the OVERDUE definition used by the
