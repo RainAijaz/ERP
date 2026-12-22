@@ -1,8 +1,12 @@
+const { calculateSkuCost } = require("./sku-cost-calculator");
+const { loadArticleDepartmentRates } = require("./labour-rate-service");
+const { getUomConversionMultiplier } = require("../../utils/rm-uom-stock-conversion");
 const knex = require("../../db/knex");
 const {
   getReportAllowedBranchIds,
   normalizeReportBranchIds,
   reportCanFilterAllBranches,
+  toIdListWithAll,
 } = require("../../utils/report-branch-scope");
 
 const BOM_LEVELS = ["FINISHED", "SEMI_FINISHED"];
@@ -20,11 +24,8 @@ const COST_VALUATION_MODES = [
   "WAC_ONLY",
   "PURCHASE_RATE",
 ];
-// SUM is the default because it is what production actually books: a DCV emits
-// one costed labour line per labour row in the department (see buildLabourLines
-// in production-voucher-service.js), so AVG/MAX could never reconcile with the
-// posted cost. AVG/MAX stay available for BOMs whose extra rows are meant as
-// alternative labours rather than additional operations.
+// These modes apply only to legacy BOM labour rows. Current department/SKU
+// rates are resolved first through the same service used by the BOM editor.
 const LABOUR_AGGREGATION_MODES = ["SUM", "AVG", "MAX"];
 const COST_EXPLOSION_MODES = ["DIRECT", "EXPLODED"];
 // Must stay in step with the sections bom-change-log.js actually writes,
@@ -1120,7 +1121,12 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
     req,
     "master_data.bom.reports.cost_breakdown",
   );
-  const selectedItemIds = normalizeIdList(input?.item_ids || input?.itemIds);
+  const selectedItemIds = toIdListWithAll(input?.item_ids || input?.itemIds);
+  const selectedSkuIds = toIdListWithAll(input?.sku_ids || input?.skuIds);
+  const rawPairs = String(input?.quantity_pairs ?? "1").trim();
+  const quantityPairs = Number(rawPairs);
+  const invalidQuantity = !Number.isFinite(quantityPairs) || quantityPairs <= 0 || quantityPairs > 1000000000;
+  const showAverage = String(input?.show_average || "0") === "1";
   const level = normalizeBomLevel(input?.level);
   const explosionMode = normalizeExplosionMode(
     input?.explosion_mode || input?.explosionMode,
@@ -1145,13 +1151,20 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
   );
   const reportLoaded =
     String(input?.load_report || input?.loadReport || "").trim() === "1";
-  const missingRequiredItem = reportLoaded && selectedItemIds.length === 0;
+  const missingRequiredItem = false;
 
   const locale = localeOf(req);
   const [itemOptions, branchOptions] = await Promise.all([
     loadBomArticleOptions(level, locale),
     loadBranchOptions(req, canFilterAllBranches),
   ]);
+  const skuOptions = await knex("erp.skus as s")
+    .join("erp.variants as v", "v.id", "s.variant_id")
+    .select("s.id", "s.sku_code", "v.item_id")
+    .where("s.is_active", true)
+    .modify(query => { if (selectedItemIds.length) query.whereIn("v.item_id", selectedItemIds); })
+    .whereIn("v.item_id", itemOptions.map(item => item.id))
+    .orderBy("s.sku_code");
   const lifecycleSupported = await hasBomLifecycleColumn();
   const [hasRmStockBalanceTable, hasSkuStockBalanceTable, pairFactorByUomId] =
     await Promise.all([
@@ -1163,6 +1176,10 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
   const filters = {
     reportLoaded,
     itemIds: selectedItemIds,
+    skuIds: selectedSkuIds,
+    quantityPairs: invalidQuantity ? rawPairs : quantityPairs,
+    showAverage,
+    validationMessage: invalidQuantity ? (t?.("bom_cost_invalid_quantity") || "bom_cost_invalid_quantity") : "",
     level,
     explosionMode,
     valuationMode,
@@ -1176,6 +1193,7 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
 
   const options = {
     items: itemOptions,
+    skus: skuOptions,
     branches: branchOptions,
     levels: [{ value: "ALL" }, ...BOM_LEVELS.map((value) => ({ value }))],
     explosionModes: COST_EXPLOSION_MODES.map((value) => ({ value })),
@@ -1188,7 +1206,7 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
     ],
   };
 
-  if (!reportLoaded || missingRequiredItem) {
+  if (!reportLoaded || invalidQuantity) {
     return {
       filters,
       options,
@@ -1211,6 +1229,7 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
     .max("bh2.version_no as max_version")
     .where("bh2.status", "APPROVED")
     .groupBy("bh2.item_id", "bh2.level")
+    .modify(query => { if (lifecycleSupported && !includeInactiveApproved) query.andWhere("bh2.is_active", true); })
     .as("latest");
 
   const bomQuery = knex("erp.bom_header as bh")
@@ -1235,7 +1254,7 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
         .andOn("latest.max_version", "=", "bh.version_no");
     })
     .leftJoin("erp.items as i", "bh.item_id", "i.id")
-    .whereIn("bh.item_id", selectedItemIds)
+    .modify(query => { if (selectedItemIds.length) query.whereIn("bh.item_id", selectedItemIds); })
     .andWhere("bh.status", "APPROVED");
 
   if (level !== "ALL") bomQuery.andWhere("bh.level", level);
@@ -1267,6 +1286,8 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
   const rmLinesByBom = new Map();
   const labourLinesByBom = new Map();
   const sfgLinesByBom = new Map();
+  const overridesByBom = new Map();
+  const stagesByBom = new Map();
 
   const pushIntoMap = (map, key, row) => {
     if (!map.has(key)) map.set(key, []);
@@ -1306,7 +1327,7 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
       ...new Set((bomIds || []).map((id) => toPositiveInt(id)).filter(Boolean)),
     ];
     if (!ids.length) return;
-    const [rmRows, labourRows, sfgRows] = await Promise.all([
+    const [rmRows, labourRows, sfgRows, overrideRows, stageRows] = await Promise.all([
       knex("erp.bom_rm_line as rl")
         .select(
           "rl.bom_id",
@@ -1314,18 +1335,23 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
           "rl.color_id",
           "rl.size_id",
           "rl.dept_id",
+          "rl.uom_id",
+          localizedNameColumn(locale, "dept_name", "d"),
           "rl.qty",
           "rl.normal_loss_pct",
           "i.code as item_code",
           localizedNameColumn(locale),
         )
         .leftJoin("erp.items as i", "rl.rm_item_id", "i.id")
+        .leftJoin("erp.departments as d", "rl.dept_id", "d.id")
         .whereIn("rl.bom_id", ids),
       knex("erp.bom_labour_line as ll")
         .select(
           "ll.bom_id",
           "ll.dept_id",
           "ll.labour_id",
+          "ll.size_scope",
+          "ll.size_id",
           "ll.rate_type",
           "ll.rate_value",
           localizedNameColumn(locale, "dept_name", "d"),
@@ -1355,7 +1381,15 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
         .leftJoin("erp.items as i", "v.item_id", "i.id")
         .leftJoin("erp.sizes as sz", "sl.fg_size_id", "sz.id")
         .whereIn("sl.bom_id", ids),
+      knex("erp.bom_sku_override_line").select("*").whereIn("bom_id", ids),
+      knex("erp.bom_stage_routing as r")
+        .join("erp.production_stages as ps", "ps.id", "r.stage_id")
+        .join("erp.departments as d", "d.id", "ps.dept_id")
+        .select("r.bom_id", "ps.dept_id", localizedNameColumn(locale, "dept_name", "d"))
+        .whereIn("r.bom_id", ids).where("ps.is_active", true),
     ]);
+    overrideRows.forEach(row => pushIntoMap(overridesByBom, Number(row.bom_id), row));
+    stageRows.forEach(row => pushIntoMap(stagesByBom, Number(row.bom_id), row));
     rmRows.forEach((row) =>
       pushIntoMap(rmLinesByBom, Number(row.bom_id || 0), row),
     );
@@ -1452,7 +1486,8 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
   sfgLinesByBom.forEach((rows) => rows.forEach((row) => allSfgLines.push(row)));
   const rmItemIds = [
     ...new Set(
-      allRmLines.map((line) => toPositiveInt(line.rm_item_id)).filter(Boolean),
+      [...allRmLines.map((line) => toPositiveInt(line.rm_item_id)),
+        ...[...overridesByBom.values()].flat().map(line => toPositiveInt(line.replacement_rm_item_id))].filter(Boolean),
     ),
   ];
   const sfgSkuIds = [
@@ -1572,29 +1607,6 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
     });
   }
 
-  const summaryRows = [];
-  const treeRows = [];
-  const treeChildCount = new Map();
-  let treeNodeSeq = 0;
-
-  const buildTreeNodeId = () => `bom-node-${++treeNodeSeq}`;
-  const pushTreeRow = (row) => {
-    treeRows.push(row);
-    if (row.parent_node_id) {
-      treeChildCount.set(
-        row.parent_node_id,
-        (treeChildCount.get(row.parent_node_id) || 0) + 1,
-      );
-    }
-  };
-  const totals = {
-    bomCount: 0,
-    rmCost: 0,
-    labourCost: 0,
-    sfgCost: 0,
-    totalCost: 0,
-  };
-
   const resolveRmRate = (line) => {
     const itemId = toPositiveInt(line.rm_item_id) || 0;
     const colorId = toPositiveInt(line.color_id);
@@ -1639,9 +1651,9 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
 
   const resolveUomFactorToPair = (uomId) => {
     const id = toPositiveInt(uomId);
-    if (!id) return 1;
+    if (!id) return 0;
     const factor = Number(pairFactorByUomId.get(id) || 0);
-    return Number.isFinite(factor) && factor > 0 ? factor : 1;
+    return Number.isFinite(factor) && factor > 0 ? factor : 0;
   };
 
   // A BOM lot is `output_qty` expressed in `output_uom_id`; everything priced
@@ -1656,383 +1668,112 @@ const getBomCostBreakdownReportPageData = async ({ req, input = {} }) => {
         resolveUomFactorToPair(bomRow?.output_uom_id)
       ).toFixed(6),
     );
-    return pairs > 0 ? pairs : resolveBomOutputQty(bomRow);
+    if (!(pairs > 0)) throw new Error("bom_cost_missing_uom");
+    return pairs;
   };
 
-  const outputSkuRows = await knex("erp.skus as s")
-    .select("s.id", "v.item_id", "v.size_id")
-    .join("erp.variants as v", "s.variant_id", "v.id")
-    .whereIn("v.item_id", [...new Set([...bomById.values()].map((row) => Number(row.item_id)))])
-    .andWhere("s.is_active", true);
-  const outputSkusByItem = new Map();
-  outputSkuRows.forEach((sku) => {
-    const itemId = Number(sku.item_id);
-    if (!outputSkusByItem.has(itemId)) outputSkusByItem.set(itemId, []);
-    outputSkusByItem.get(itemId).push(sku);
-  });
-  const resolveSfgLineWeights = (bomRow, sfgLines) => {
-    const weights = new Map();
-    if (!(sfgLines || []).some((line) => line.output_sku_id)) {
-      // Preserve the historical equal-per-size costing of approved legacy BOMs.
-      const sizeIds = new Set((sfgLines || []).map((line) => Number(line.fg_size_id || 0)));
-      const weight = sizeIds.size > 1 ? 1 / sizeIds.size : 1;
-      (sfgLines || []).forEach((line) => weights.set(line, weight));
-      return weights;
-    }
-    const outputSkus = outputSkusByItem.get(Number(bomRow.item_id)) || [];
-    if (!outputSkus.length) return weights;
-    const explicitBySkuStage = new Set((sfgLines || [])
-      .filter((line) => line.output_sku_id)
-      .map((line) => `${line.output_sku_id}:${line.consumed_in_stage_id || 0}`));
-    (sfgLines || []).forEach((line) => {
-      const appliesTo = outputSkus.filter((sku) => line.output_sku_id
-        ? Number(line.output_sku_id) === Number(sku.id)
-        : Number(line.fg_size_id) === Number(sku.size_id) &&
-          !explicitBySkuStage.has(`${sku.id}:${line.consumed_in_stage_id || 0}`));
-      weights.set(line, appliesTo.length / outputSkus.length);
-    });
-    return weights;
-  };
 
-  bomRows.forEach((bomRow) => {
-    const bomId = Number(bomRow.id || 0);
-    const outputQty = resolveBomOutputQty(bomRow);
-    let rmCost = 0;
-    let labourCost = 0;
-    let sfgCost = 0;
-    const rootNodeId = buildTreeNodeId();
-    const traversalStack = [
-      {
-        rootBomId: bomId,
-        currentBomId: bomId,
-        factor: 1,
-        depth: 0,
-        path: [bomId],
-        node_id: rootNodeId,
-        parent_node_id: null,
-      },
-    ];
-    const maxDepth = 15;
-
-    while (traversalStack.length) {
-      const node = traversalStack.pop();
-      const currentBomId = Number(node.currentBomId || 0);
-      const factor = Number(node.factor || 0);
-      if (!currentBomId || !Number.isFinite(factor) || factor <= 0) continue;
-      const currentBom = bomById.get(currentBomId);
-      if (!currentBom) continue;
-      const currentOutputPairs = resolveBomOutputPairs(currentBom);
-      const currentNodeId = node.node_id || buildTreeNodeId();
-      const currentParentNodeId = node.parent_node_id || null;
-      const currentDepth = Number(node.depth || 0);
-
-      const nodeRow = {
-        row_type: "BOM",
-        node_id: currentNodeId,
-        parent_node_id: currentParentNodeId,
-        depth: currentDepth,
-        bom_id: currentBomId,
-        bom_no: currentBom.bom_no,
-        item_name: currentBom.item_name,
-        item_code: currentBom.item_code,
-        level: currentBom.level,
-        version_no: currentBom.version_no,
-        component_type: "SFG",
-        component_label:
-          currentBom.item_code || currentBom.item_name || currentBom.bom_no,
-        qty: null,
-        unit_rate: null,
-        line_cost: null,
-        rate_source: null,
-        wac_rate: null,
-        purchase_rate: null,
-        variance_pct: null,
-        rm_cost: 0,
-        labour_cost: 0,
-        sfg_cost: 0,
-        total_cost: 0,
-      };
-      pushTreeRow(nodeRow);
-
-      const rmForBom = rmLinesByBom.get(currentBomId) || [];
-      rmForBom.forEach((line) => {
-        const itemId = toPositiveInt(line.rm_item_id) || 0;
-        const { wacRate, purchaseRate, effectiveRate, source } =
-          resolveRmRate(line);
-        const baseQty = Number(line.qty || 0);
-        const lossPct = Number(line.normal_loss_pct || 0);
-        // Accumulate at full precision and round only what is displayed --
-        // rounding each line first lets fractional weights drift the total.
-        const rawQty = baseQty * (1 + lossPct / 100) * factor;
-        const effectiveQty = Number(rawQty.toFixed(6));
-        const lineCost = Number((rawQty * effectiveRate).toFixed(6));
-        rmCost += rawQty * effectiveRate;
-        nodeRow.rm_cost += rawQty * effectiveRate;
-        const variancePct =
-          wacRate > 0
-            ? Number((((purchaseRate - wacRate) / wacRate) * 100).toFixed(2))
-            : 0;
-        pushTreeRow({
-          row_type: "COMPONENT",
-          node_id: buildTreeNodeId(),
-          parent_node_id: currentNodeId,
-          depth: currentDepth + 1,
-          bom_id: currentBomId,
-          bom_no: currentBom.bom_no,
-          item_name: currentBom.item_name,
-          item_code: currentBom.item_code,
-          level: currentBom.level,
-          version_no: currentBom.version_no,
-          component_type: "RM",
-          component_label: line.item_name || line.item_code || `RM#${itemId}`,
-          qty: effectiveQty,
-          unit_rate: effectiveRate,
-          line_cost: lineCost,
-          rate_source: source,
-          wac_rate: wacRate,
-          purchase_rate: purchaseRate,
-          variance_pct: variancePct,
-        });
-      });
-
-      const labourForBom = labourLinesByBom.get(currentBomId) || [];
-      const labourCostsByDept = new Map();
-      labourForBom.forEach((line) => {
-        const deptId = toPositiveInt(line.dept_id) || 0;
-        const rateValue = Number(line.rate_value || 0);
-        const rateType = String(line.rate_type || "PER_PAIR").toUpperCase();
-        // Rates are per PAIR (or per dozen pairs), so the multiplier is the
-        // lot's pair count -- never the raw output_qty, which may be dozens.
-        const ratePerPair =
-          rateType === "PER_DOZEN" ? rateValue / 12 : rateValue;
-        const normalizedCost = Number(
-          (ratePerPair * currentOutputPairs).toFixed(6),
-        );
-        if (!labourCostsByDept.has(deptId)) {
-          labourCostsByDept.set(deptId, {
-            dept_name: line.dept_name || `Dept#${deptId}`,
-            values: [],
-          });
-        }
-        labourCostsByDept.get(deptId).values.push(normalizedCost);
-      });
-      labourCostsByDept.forEach((entry) => {
-        const values = entry.values.filter((v) => Number.isFinite(v));
-        if (!values.length) return;
-        const total = values.reduce((sum, value) => sum + value, 0);
-        const deptCostPerLot =
-          labourAggregation === "MAX"
-            ? Math.max(...values)
-            : labourAggregation === "AVG"
-              ? total / values.length
-              : total;
-        const scaledDeptCost = Number((deptCostPerLot * factor).toFixed(6));
-        labourCost += deptCostPerLot * factor;
-        nodeRow.labour_cost += deptCostPerLot * factor;
-        pushTreeRow({
-          row_type: "COMPONENT",
-          node_id: buildTreeNodeId(),
-          parent_node_id: currentNodeId,
-          depth: currentDepth + 1,
-          bom_id: currentBomId,
-          bom_no: currentBom.bom_no,
-          item_name: currentBom.item_name,
-          item_code: currentBom.item_code,
-          level: currentBom.level,
-          version_no: currentBom.version_no,
-          component_type: "LABOUR",
-          component_label: entry.dept_name || "-",
-          qty: Number((currentOutputPairs * factor).toFixed(6)),
-          unit_rate: Number(deptCostPerLot.toFixed(6)),
-          line_cost: scaledDeptCost,
-          rate_source: labourAggregation,
-          wac_rate: null,
-          purchase_rate: null,
-          variance_pct: null,
-        });
-      });
-
-      const sfgForBom = sfgLinesByBom.get(currentBomId) || [];
-      const sfgLineWeights = resolveSfgLineWeights(currentBom, sfgForBom);
-      const sfgLabelOf = (line, skuId) => {
-        const base = line.item_name || line.sku_code || `SKU#${skuId}`;
-        return line.fg_size_name ? `${base} (${line.fg_size_name})` : base;
-      };
-      sfgForBom.forEach((line) => {
-        const skuId = toPositiveInt(line.sfg_sku_id) || 0;
-        const sizeWeight = Number(sfgLineWeights.get(line) ?? 1);
-        // MAX aggregation zeroes every size but the costliest; drop those lines
-        // outright rather than showing a row that contributes nothing.
-        if (!(sizeWeight > 0)) return;
-        // required_qty is stored in the line's own UOM while every SFG rate is
-        // per PAIR, so convert before costing (production does the same).
-        const qtyPairs =
-          Number(line.required_qty || 0) * resolveUomFactorToPair(line.uom_id);
-        // Keep the unrounded quantity for costing; sizeWeight is often 1/n.
-        const rawQty = qtyPairs * sizeWeight * factor;
-        const scaledQty = Number(rawQty.toFixed(6));
-        if (!(rawQty > 0)) return;
-        if (explosionMode === "EXPLODED" && node.depth < maxDepth) {
-          const childItemId = toPositiveInt(line.sfg_item_id);
-          const childBom = childItemId
-            ? preferredApprovedBomByItemId.get(childItemId)
-            : null;
-          const childBomId = toPositiveInt(childBom?.id);
-          if (
-            childBomId &&
-            childBomId !== currentBomId &&
-            !node.path.includes(childBomId)
-          ) {
-            // Both sides are now in pairs, so the ratio is dimensionless.
-            const childOutputPairs = resolveBomOutputPairs(childBom);
-            const childFactor = rawQty / childOutputPairs;
-            if (childFactor > 0) {
-              const childNodeId = buildTreeNodeId();
-              traversalStack.push({
-                rootBomId: node.rootBomId,
-                currentBomId: childBomId,
-                factor: childFactor,
-                depth: Number(node.depth || 0) + 1,
-                path: [...node.path, childBomId],
-                node_id: childNodeId,
-                parent_node_id: currentNodeId,
-              });
-              return;
-            }
-          }
-        }
-        const rate = Number(sfgWacBySku.get(skuId) || 0);
-        const lineCost = Number((rawQty * rate).toFixed(6));
-        sfgCost += rawQty * rate;
-        nodeRow.sfg_cost += rawQty * rate;
-        pushTreeRow({
-          row_type: "COMPONENT",
-          node_id: buildTreeNodeId(),
-          parent_node_id: currentNodeId,
-          depth: currentDepth + 1,
-          bom_id: currentBomId,
-          bom_no: currentBom.bom_no,
-          item_name: currentBom.item_name,
-          item_code: currentBom.item_code,
-          level: currentBom.level,
-          version_no: currentBom.version_no,
-          component_type: "SFG",
-          component_label: sfgLabelOf(line, skuId),
-          qty: scaledQty,
-          unit_rate: Number(rate.toFixed(6)),
-          line_cost: lineCost,
-          rate_source: explosionMode === "EXPLODED" ? "WAC_FALLBACK" : "WAC",
-          wac_rate: Number(rate.toFixed(6)),
-          purchase_rate: null,
-          variance_pct: null,
-        });
-      });
-
-      nodeRow.total_cost = Number(
-        (nodeRow.rm_cost + nodeRow.labour_cost + nodeRow.sfg_cost).toFixed(6),
-      );
-      nodeRow.line_cost = nodeRow.total_cost;
-    }
-
-    const totalCost = Number((rmCost + labourCost + sfgCost).toFixed(6));
-    summaryRows.push({
-      bom_id: bomId,
-      bom_no: bomRow.bom_no,
-      item_name: bomRow.item_name,
-      item_code: bomRow.item_code,
-      level: bomRow.level,
-      version_no: bomRow.version_no,
-      output_qty: outputQty,
-      output_pairs: resolveBomOutputPairs(bomRow),
-      explosion_mode: explosionMode,
-      rm_cost: Number(rmCost.toFixed(6)),
-      labour_cost: Number(labourCost.toFixed(6)),
-      sfg_cost: Number(sfgCost.toFixed(6)),
-      total_cost: totalCost,
-      is_active: bomRow.is_active !== false,
-    });
-
-    totals.bomCount += 1;
-    totals.rmCost += rmCost;
-    totals.labourCost += labourCost;
-    totals.sfgCost += sfgCost;
-    totals.totalCost += totalCost;
-  });
-
-  if (sortOrder === "item_name") {
-    summaryRows.sort((a, b) =>
-      String(a.item_name || "").localeCompare(
-        String(b.item_name || ""),
-        undefined,
-        {
-          sensitivity: "base",
-        },
-      ),
-    );
-  } else if (sortOrder === "total_cost_asc") {
-    summaryRows.sort(
-      (a, b) => Number(a.total_cost || 0) - Number(b.total_cost || 0),
-    );
-  } else {
-    summaryRows.sort(
-      (a, b) => Number(b.total_cost || 0) - Number(a.total_cost || 0),
-    );
+  const itemIds = [...new Set([...bomById.values()].map(row => Number(row.item_id)))];
+  const [skuRows, rmItems] = await Promise.all([
+    knex("erp.skus as s").join("erp.variants as v", "v.id", "s.variant_id")
+      .leftJoin("erp.colors as c", "c.id", "v.color_id")
+      .leftJoin("erp.sizes as sz", "sz.id", "v.size_id")
+      .leftJoin("erp.grades as g", "g.id", "v.grade_id")
+      .leftJoin("erp.packing_types as p", "p.id", "v.packing_type_id")
+      .select("s.id", "s.sku_code", "s.is_active", "v.item_id", "v.size_id", "v.color_id",
+        localizedNameColumn(locale, "color_name", "c"), localizedNameColumn(locale, "size_name", "sz"),
+        localizedNameColumn(locale, "grade_name", "g"), localizedNameColumn(locale, "packing_name", "p"))
+      .where(query => query.whereIn("v.item_id", itemIds).orWhereIn("s.id", sfgSkuIds)),
+    knex("erp.items as i").leftJoin("erp.uom as u", "u.id", "i.base_uom_id")
+      .select("i.id", "i.code", localizedNameColumn(locale, "name"), "i.base_uom_id", "u.code as uom_code")
+      .whereIn("i.id", rmItemIds),
+  ]);
+  const skuById = new Map(skuRows.map(row => [Number(row.id), row]));
+  const rmItemsById = new Map(rmItems.map(row => [Number(row.id), row]));
+  const rmUomFactors = new Map();
+  const uomRequests = new Map();
+  for (const line of allRmLines) {
+    const item = rmItemsById.get(Number(line.rm_item_id));
+    uomRequests.set(line.uom_id + ":" + item?.base_uom_id, [line.uom_id, item?.base_uom_id]);
   }
+  for (const [bomId, overrides] of overridesByBom) {
+    for (const override of overrides) {
+      const base = (rmLinesByBom.get(bomId) || []).find(line => Number(line.rm_item_id) === Number(override.target_rm_item_id) && Number(line.dept_id) === Number(override.dept_id));
+      if (!base) continue;
+      const item = rmItemsById.get(Number(override.replacement_rm_item_id || base.rm_item_id));
+      const uomId = override.override_uom_id || base.uom_id;
+      uomRequests.set(uomId + ":" + item?.base_uom_id, [uomId, item?.base_uom_id]);
+    }
+  }
+  // Bound database work even for the All selection.
+  for (const [key, [from, to]] of uomRequests) {
+    rmUomFactors.set(key, await getUomConversionMultiplier(knex, from, to));
+  }
+  const ratesByItem = new Map();
+  for (const itemId of itemIds) ratesByItem.set(itemId, await loadArticleDepartmentRates(knex, itemId));
 
-  // Roll descendant costs up into their parent BOM node. Without this an
-  // exploded parent showed only its own direct lines, so a collapsed parent
-  // read lower than the children hidden underneath it.
-  const treeRowByNodeId = new Map(treeRows.map((row) => [row.node_id, row]));
-  [...treeRows]
-    .sort((a, b) => Number(b.depth || 0) - Number(a.depth || 0))
-    .forEach((row) => {
-      const parent = row.parent_node_id
-        ? treeRowByNodeId.get(row.parent_node_id)
-        : null;
-      if (!parent || parent.row_type !== "BOM" || row.row_type !== "BOM")
-        return;
-      parent.rm_cost = Number(
-        (Number(parent.rm_cost || 0) + Number(row.rm_cost || 0)).toFixed(6),
-      );
-      parent.labour_cost = Number(
-        (
-          Number(parent.labour_cost || 0) + Number(row.labour_cost || 0)
-        ).toFixed(6),
-      );
-      parent.sfg_cost = Number(
-        (Number(parent.sfg_cost || 0) + Number(row.sfg_cost || 0)).toFixed(6),
-      );
-      parent.total_cost = Number(
-        (
-          Number(parent.rm_cost || 0) +
-          Number(parent.labour_cost || 0) +
-          Number(parent.sfg_cost || 0)
-        ).toFixed(6),
-      );
-      parent.line_cost = parent.total_cost;
-    });
-
-  treeRows.forEach((row) => {
-    row.has_children = (treeChildCount.get(row.node_id) || 0) > 0;
-  });
-
-  return {
-    filters,
-    options,
-    reportData: {
-      summaryRows,
-      detailRows: treeRows,
-      totals: {
-        bomCount: totals.bomCount,
-        rmCost: Number(totals.rmCost.toFixed(6)),
-        labourCost: Number(totals.labourCost.toFixed(6)),
-        sfgCost: Number(totals.sfgCost.toFixed(6)),
-        totalCost: Number(totals.totalCost.toFixed(6)),
-        rowCount: treeRows.length,
-      },
-      supportsWac: hasRmStockBalanceTable || hasSkuStockBalanceTable || false,
-    },
+  const context = { rmLinesByBom, labourLinesByBom, sfgLinesByBom, overridesByBom, stagesByBom,
+    ratesByItem, skuById, preferredBomByItem: preferredApprovedBomByItemId,
+    outputPairs: resolveBomOutputPairs, resolveRmRate, rmItemsById, rmUomFactors,
+    pairFactor: resolveUomFactorToPair, sfgWacBySku, explosionMode, labourAggregation };
+  const summaryRows = [], treeRows = [];
+  let sequence = 0;
+  const appendTree = (result, parentId = null, depth = 0) => {
+    const nodeId = "bom-node-" + (++sequence);
+    const common = { bom_id: result.bom.id, bom_no: result.bom.bom_no,
+      item_name: result.bom.item_name, item_code: result.bom.item_code,
+      sku_code: result.sku.sku_code, level: result.bom.level, version_no: result.bom.version_no };
+    treeRows.push({ ...common, row_type: "BOM", node_id: nodeId, parent_node_id: parentId, depth,
+      component_type: depth ? "SFG" : "SKU", component_label: result.sku.sku_code,
+      qty: result.pairs, uom_code: "PAIR", unit_rate: result.complete ? result.totalCost / result.pairs : null,
+      line_cost: result.totalCost, has_children: Boolean(result.lines.length || result.children.length) });
+    for (const line of result.lines) treeRows.push({ ...common, ...line, row_type: "COMPONENT",
+      node_id: "bom-node-" + (++sequence), parent_node_id: nodeId, depth: depth + 1, has_children: false });
+    for (const child of result.children) appendTree(child, nodeId, depth + 1);
   };
+  for (const bomRow of bomRows) {
+    const outputSkus = skuRows.filter(sku => Number(sku.item_id) === Number(bomRow.item_id) && sku.is_active !== false &&
+      (!selectedSkuIds.length || selectedSkuIds.includes(Number(sku.id))));
+    for (const sku of outputSkus) {
+      const result = calculateSkuCost({ bom: bomRow, sku, pairs: quantityPairs, context });
+      summaryRows.push({ bom_id: bomRow.id, bom_no: bomRow.bom_no, item_name: bomRow.item_name,
+        item_code: bomRow.item_code, level: bomRow.level, version_no: bomRow.version_no,
+        sku_id: sku.id, sku_code: sku.sku_code, color_name: sku.color_name, size_name: sku.size_name,
+        grade_name: sku.grade_name, packing_name: sku.packing_name,
+        output_pairs: quantityPairs, bom_output_pairs: resolveBomOutputPairs(bomRow),
+        rm_cost: result.rmCost, labour_cost: result.labourCost, sfg_cost: result.sfgCost,
+        upper_cost: result.children.some(child => !child.complete) || result.warnings.some(key => ["bom_cost_missing_sfg_mapping", "bom_cost_missing_sfg_rate", "bom_cost_missing_child_bom", "bom_cost_bom_cycle"].includes(key)) ? null : result.upperCost,
+        finished_material_cost: result.lines.some(line => line.component_type === "RM" && line.line_cost == null) ? null : result.ownRmCost,
+        finished_labour_cost: result.lines.some(line => line.component_type === "LABOUR" && line.line_cost == null) ? null : result.ownLabourCost,
+        cost_per_pair: result.complete ? result.totalCost / quantityPairs : null,
+        total_cost: result.totalCost, known_cost: result.knownCost, warnings: result.warnings,
+        complete: result.complete });
+      appendTree(result);
+    }
+  }
+  if (sortOrder === "item_name") summaryRows.sort((a,b) => String(a.item_name).localeCompare(String(b.item_name)) || String(a.sku_code).localeCompare(String(b.sku_code)));
+  else summaryRows.sort((a,b) => {
+    if (a.total_cost == null || b.total_cost == null) return Number(b.total_cost != null) - Number(a.total_cost != null);
+    return sortOrder === "total_cost_asc" ? a.total_cost - b.total_cost : b.total_cost - a.total_cost;
+  });
+  const averages = [];
+  if (showAverage) {
+    for (const bomRow of bomRows) {
+      const group = summaryRows.filter(row => Number(row.bom_id) === Number(bomRow.id));
+      if (!group.length) continue;
+      const complete = group.every(row => row.complete);
+      averages.push({ item_name: bomRow.item_name, bom_no: bomRow.bom_no, sku_count: group.length,
+        cost_per_pair: complete ? group.reduce((sum,row) => sum + row.cost_per_pair,0) / group.length : null });
+    }
+  }
+  const complete = summaryRows.every(row => row.complete);
+  return { filters, options, reportData: { summaryRows, detailRows: treeRows, averages,
+    totals: { bomCount: summaryRows.length, rowCount: treeRows.length, complete,
+      rmCost: summaryRows.reduce((sum,row) => sum + row.rm_cost,0),
+      labourCost: summaryRows.reduce((sum,row) => sum + row.labour_cost,0),
+      sfgCost: summaryRows.reduce((sum,row) => sum + row.sfg_cost,0),
+      totalCost: complete ? summaryRows.reduce((sum,row) => sum + row.total_cost,0) : null },
+    supportsWac: hasRmStockBalanceTable || hasSkuStockBalanceTable } };
 };
 
 module.exports = {
