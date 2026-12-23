@@ -40,7 +40,7 @@ const startPartyBalanceAlertWorker = ({ knex }) => {
     const predicate = await adminRoleSqlPredicate({ table: "rt" });
     const ids = await getActiveAdminIds(knex, predicate);
     for (const id of ids) {
-      notifyUser({ userId: Number(id), event: "party_balance_changed", payload: { changed: true } });
+      notifyUser({ userId: id, event: "party_balance_changed", payload: { changed: true } });
     }
   };
 
@@ -58,7 +58,7 @@ const startPartyBalanceAlertWorker = ({ knex }) => {
     if (!row) return;
     const unreadCount = await getUnreadCount(knex, row.user_id);
     notifyUser({
-      userId: Number(row.user_id), event: "notification",
+      userId: row.user_id, event: "notification",
       payload: { ...row, recipientUserId: String(row.user_id), unreadCount },
     });
   };

@@ -198,9 +198,17 @@ dbtest("non-admin access is denied and a demoted admin cannot read reversal hist
 
 dbtest("PostgreSQL notifications reach the admin live stream after commit", async () => {
   const events = [];
+  const { EventEmitter } = require("node:events");
+  const streams = require("../../src/utils/approval-events");
+  const request = new EventEmitter();
+  request.user = { id: (await db("erp.users").where("id", 1).first()).id };
+  const chunks = [];
+  const response = { writableEnded: false, status() {}, setHeader() {},
+    write(chunk) { chunks.push(chunk); } };
+  streams.registerApprovalStream(request, response);
   const worker = load("src/services/administration/party-balance-alert-worker.js", {
     "../../utils/admin-role": role,
-    "../../utils/approval-events": { notifyUser: (event) => events.push(event) },
+    "../../utils/approval-events": { notifyUser: (event) => { events.push(event); streams.notifyUser(event); } },
     "../../utils/in-app-notifications": { getUnreadCount: async () => 1 },
     "./party-balance-alert-service": service,
   });
@@ -221,9 +229,11 @@ dbtest("PostgreSQL notifications reach the admin live stream after commit", asyn
       assert.equal(events.filter((event) => event.event === "notification").length, 0);
     });
     await waitFor(() => events.filter((event) => event.event === "notification").length === 2);
-    assert.deepEqual(events.filter((event) => event.event === "notification").map((event) => event.userId).sort(), [1, 4]);
+    assert.deepEqual(events.filter((event) => event.event === "notification").map((event) => Number(event.userId)).sort(), [1, 4]);
+    assert.ok(chunks.some((chunk) => chunk === "event: notification\n"));
   } finally {
     await stop();
+    request.emit("close");
   }
 });
 
