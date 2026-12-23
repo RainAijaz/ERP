@@ -85,7 +85,9 @@ const startPartyBalanceAlertWorker = ({ knex }) => {
     if (stopped) return;
     const settings = knex.client.connectionSettings;
     const connection = new Client({
-      ...(typeof settings === "string" ? { connectionString: settings } : settings),
+      // Knex makes password non-enumerable; an object spread alone drops it.
+      ...(typeof settings === "string" ? { connectionString: settings }
+        : { ...settings, password: settings.password }),
       application_name: "erp-party-balance-alerts",
     });
     client = connection;
