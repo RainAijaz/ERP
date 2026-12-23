@@ -114,11 +114,10 @@
   // ---- Alert definitions -------------------------------------------------
   const alertItems = [
     { show: canCustomerBalances, href: "/reports/sales/customer-balances",     label: t("overdue_customer_invoices"), note: t("dashboard_overdue_receipts_note"), count: alerts.overdueReceivables, tone: "rose", icon: "warn" },
-    { show: canSupplierBalances, href: "/reports/purchases/supplier-balances", label: t("overdue_supplier_bills"),           count: alerts.overduePayables,          tone: "rose",  icon: "warn", tracked: false },
+    { show: canReturnables, href: gate("REPORT", "pending_returnables") ? "/reports/returnables/control?load_report=1&overdue_only=1" : "/reports/returnables/vendor-performance?load_report=1&overdue_vendors_only=1", label: t("overdue_returnables"), count: alerts.overdueReturnables, tone: "rose", icon: "warn" },
     { show: canInventory,        href: "/reports/inventory/stock-balances",    label: t("raw_materials_below_min"),          count: alerts.rawMaterialsBelowMin,     tone: "amber", icon: "box" },
     { show: true,                href: "/hr-payroll",                          label: t("employees_absent_today"),           count: alerts.employeesAbsent,          tone: "slate", icon: "users", tracked: false },
     { show: canProduction,       href: "/reports/production/production-report", label: t("production_behind_schedule"),      count: alerts.productionBehindSchedule, tone: "slate", icon: "gauge", tracked: false },
-    { show: canPurchase,         href: "/reports/purchases/pending-grn",       label: t("purchase_orders_awaiting_receipt"), count: alerts.poAwaitingReceipt,        tone: "blue",  icon: "inbox" },
     { show: isAdminUser,         href: "/administration/whatsapp-notifications", label: t("whatsapp_messages_not_sent"),     count: alerts.failedWhatsappNotifications, tone: "rose", icon: "warn" },
   ].filter((c) => c.show);
 
@@ -1400,3 +1399,4 @@
     }
   })();
 </script>
+

@@ -486,6 +486,7 @@ const buildVendorPerformance = ({ rows, conditionVarianceMap, filters }) => {
         shortageCases: 0,
         conditionVarianceCases: 0,
         onTimeCases: 0,
+        timingCases: 0,
         returnDaysSum: 0,
         returnDaysCount: 0,
         lastDispatchDate: null,
@@ -501,6 +502,10 @@ const buildVendorPerformance = ({ rows, conditionVarianceMap, filters }) => {
     if (row.status === "CLOSED") vendor.closedLines += 1;
     if (row.pendingQty > 0) vendor.shortageCases += 1;
     if (row.isOverdue) vendor.overdueQty += Number(row.pendingQty || 0);
+    // Only completed, dated returns and genuinely overdue open work can be scored.
+    if (row.expectedReturnDate && ((row.status === "CLOSED" && row.lastReturnDate) || row.isOverdue)) {
+      vendor.timingCases += 1;
+    }
     if (Number(conditionVarianceMap.get(row.outwardLineId) || 0) > 0) {
       vendor.conditionVarianceCases += 1;
     }
@@ -530,24 +535,22 @@ const buildVendorPerformance = ({ rows, conditionVarianceMap, filters }) => {
   });
 
   let vendorRows = [...grouped.values()].map((vendor) => {
-    const onTimePercent = vendor.dispatchLines
-      ? Number(((vendor.onTimeCases / vendor.dispatchLines) * 100).toFixed(2))
-      : 0;
+    const onTimePercent = vendor.timingCases
+      ? Number(((vendor.onTimeCases / vendor.timingCases) * 100).toFixed(2))
+      : null;
     const avgReturnDays = vendor.returnDaysCount
       ? Number((vendor.returnDaysSum / vendor.returnDaysCount).toFixed(2))
-      : 0;
+      : null;
 
-    let riskGrade = "A";
+    let riskGrade = vendor.timingCases ? "A" : null;
     if (
       vendor.overdueQty > 0 ||
-      vendor.shortageCases >= 3 ||
       vendor.conditionVarianceCases >= 3
     ) {
       riskGrade = "C";
     } else if (
-      vendor.shortageCases > 0 ||
       vendor.conditionVarianceCases > 0 ||
-      onTimePercent < 80
+      (onTimePercent !== null && onTimePercent < 80)
     ) {
       riskGrade = "B";
     }
@@ -701,3 +704,4 @@ module.exports = {
   getReturnablesControlReportPageData,
   getReturnablesVendorPerformancePageData,
 };
+

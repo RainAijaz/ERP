@@ -10,6 +10,8 @@ const {
   clearPendingMessages,
 } = require("../../utils/whatsapp");
 
+const { markWhatsAppFailuresHandled } = require("../../services/administration/whatsapp-notification-service");
+
 const router = express.Router();
 
 const SCOPE = ["SCREEN", "administration.whatsapp_notifications"];
@@ -96,6 +98,11 @@ router.get(
         .count("* as total")
         .first();
 
+      const unresolved = await knex("erp.whatsapp_notification_log")
+        .where({ status: "FAILED" }).whereNull("resolved_at")
+        .modify(qb => { if (req.applyBranchScope) req.applyBranchScope(qb, "branch_id"); })
+        .count("* as total").first();
+
       const buildPageUrl = (targetPage) => {
         const params = new URLSearchParams();
         Object.entries(req.query || {}).forEach(([key, value]) => {
@@ -108,7 +115,7 @@ router.get(
       };
 
       return res.render("base/layouts/main", {
-        title: res.locals.t("whatsapp_notification_failures"),
+        title: res.locals.t("whatsapp_message_center"),
         user: req.user,
         branchId: req.branchId,
         branchScope: req.branchScope,
@@ -121,6 +128,7 @@ router.get(
         // the page previously showed neither.
         waStatus: getWhatsAppStatus(),
         queuedCount: Number(queuedRow?.total || 0),
+        unresolvedFailureCount: Number(unresolved?.total || 0),
         // The OTHER queue. Rate-change and new-article broadcasts never get a
         // row in whatsapp_notification_log — they buffer in memory inside
         // whatsapp.js — so cancelling queued rows above left them untouched and
@@ -146,19 +154,25 @@ router.get(
   },
 );
 
+// POST /resolve-all — acknowledge unresolved failures within accessible branches.
+router.post("/resolve-all", requirePermission(...SCOPE, "view"), async (req, res, next) => {
+  try {
+    await markWhatsAppFailuresHandled({ knex, req });
+    return res.redirect(req.baseUrl);
+  } catch (err) {
+    console.error("Error in WhatsAppNotificationService:", err);
+    if (typeof req.flash === "function") req.flash("error", res.locals.t("generic_error"));
+    return next(err);
+  }
+});
+
 // POST /:id/resolve — mark a failure as handled so it clears from the alert count.
 router.post(
   "/:id/resolve",
   requirePermission(...SCOPE, "view"),
   async (req, res, next) => {
     try {
-      const id = Number(req.params.id);
-      if (Number.isInteger(id) && id > 0) {
-        await knex("erp.whatsapp_notification_log")
-          .where({ id })
-          .whereNull("resolved_at")
-          .update({ resolved_at: knex.fn.now() });
-      }
+      await markWhatsAppFailuresHandled({ knex, req, id: req.params.id });
       return res.redirect(req.baseUrl);
     } catch (err) {
       next(err);
@@ -258,3 +272,4 @@ router.post(
 );
 
 module.exports = router;
+

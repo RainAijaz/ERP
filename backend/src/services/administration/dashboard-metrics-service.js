@@ -373,21 +373,6 @@ const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardP
     return knex.from(overdueLines.as("od")).count("* as count").first();
   };
 
-  // A PO is "awaiting receipt" until a Purchase Invoice links back to it.
-  // (GRN header has no PO link column; PI.po_voucher_id is the linkage.)
-  const poAwaitingReceipt = () =>
-    knex("erp.purchase_order_header_ext as poh")
-      .join("erp.voucher_header as vh", "vh.id", "poh.voucher_id")
-      .where("vh.status", "APPROVED")
-      .whereNotExists(function linkedInvoice() {
-        this.select(1)
-          .from("erp.purchase_invoice_header_ext as pi")
-          .whereRaw("pi.po_voucher_id = poh.voucher_id");
-      })
-      .modify((qb) => applyBranchScope(req, qb, "vh.branch_id"))
-      .count("* as count")
-      .first();
-
   // Total pending approvals visible to this user.
   const pendingApprovalsTotalQuery = () => {
     const qb = knex("erp.approval_request as ar")
@@ -453,7 +438,6 @@ const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardP
     dispatchesTodayCount,
     rawMatBelowMinRows,
     overdueReceivablesCount,
-    poAwaitingReceiptCount,
     approvalsTotalRow,
     voucherApprovalRows,
     nonVoucherApprovalRows,
@@ -481,7 +465,6 @@ const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardP
     canInventory ? safeCount("dispatchesToday", dispatchesOn(todayKey)) : Promise.resolve(null),
     canInventory ? safeRows("rawMatBelowMin", rawMaterialsBelowMin) : Promise.resolve([]),
     canCustomerBalances ? safeCount("overdueReceivables", overdueReceivables) : Promise.resolve(null),
-    canPurchase ? safeCount("poAwaitingReceipt", poAwaitingReceipt) : Promise.resolve(null),
     canApprovals ? safeCount("pendingApprovalsTotal", pendingApprovalsTotalQuery) : Promise.resolve(0),
     canApprovals ? safeRows("pendingVoucherApprovals", pendingVoucherApprovalCounts) : Promise.resolve([]),
     canApprovals ? safeRows("pendingNonVoucherApprovals", pendingNonVoucherApprovalCounts) : Promise.resolve([]),
@@ -555,12 +538,12 @@ const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardP
   const criticalAlerts = (
     (canInventory && rawMaterialsBelowMinCount === null) ||
     (canCustomerBalances && overdueReceivablesCount === null) ||
-    (canPurchase && poAwaitingReceiptCount === null) ||
+    (canReturnables && overdueReturnablesCount === null) ||
     (canApprovals && pendingApprovalsTotal === null)
   ) ? null :
     toNumber(rawMaterialsBelowMinCount) +
     toNumber(overdueReceivablesCount) +
-    toNumber(poAwaitingReceiptCount) +
+    toNumber(overdueReturnablesCount) +
     toNumber(pendingApprovalsTotal);
 
   return {
@@ -595,11 +578,10 @@ const loadDashboardMetrics = async ({ knex, req, can, period = resolveDashboardP
     },
     alerts: {
       overdueReceivables: overdueReceivablesCount,
-      overduePayables: null, // purchase invoices have no due-date column
+      overdueReturnables: overdueReturnablesCount,
       rawMaterialsBelowMin: rawMaterialsBelowMinCount,
       employeesAbsent: null, // no attendance module
       productionBehindSchedule: null, // no production schedule/due date
-      poAwaitingReceipt: poAwaitingReceiptCount,
       failedWhatsappNotifications: failedWhatsappNotificationsCount,
       pendingApprovals: canApprovals
         ? { total: pendingApprovalsTotal, buckets: approvalBuckets, unavailable: pendingApprovalsTotal === null || approvalBreakdownUnavailable }
@@ -833,3 +815,4 @@ const loadAdminDashboardOverview = async ({ knex, req, can, period = resolveDash
 };
 
 module.exports = { loadAdminDashboardOverview, loadDashboardMetrics, loadBranchBreakdown };
+
