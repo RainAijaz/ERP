@@ -1,3 +1,4 @@
+const { loadPartyBalanceAlerts } = require("../services/administration/party-balance-alert-service");
 const express = require("express");
 const knex = require("../db/knex");
 const authRoutes = require("./administration/auth");
@@ -200,6 +201,20 @@ router.post("/translate", async (req, res) => {
     return res
       .status(502)
       .json({ error: "Translation unavailable", detail: err.message });
+  }
+});
+
+// Company-wide balance anomalies are visible only to administrators.
+router.get("/dashboard/balance-alerts", async (req, res, next) => {
+  if (!req.user) return res.status(401).json({ error: "Not authenticated" });
+  if (!req.user.isAdmin) return res.status(403).json({ error: "Forbidden" });
+  res.set("Cache-Control", "no-store");
+  try {
+    const data = await loadPartyBalanceAlerts({ knex, isAdmin: req.user.isAdmin });
+    res.json({ status: "ok", ...data });
+  } catch (err) {
+    console.error("Error in PartyBalanceAlertController:", err);
+    next(err);
   }
 });
 

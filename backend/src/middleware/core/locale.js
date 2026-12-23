@@ -5987,3 +5987,17 @@ Object.assign(translations.ur, {
   "wa_confirm_mark_all_handled": "اپنی رسائی والی برانچوں کے تمام غیر حل شدہ ناکام پیغامات پر کارروائی مکمل نشان لگائیں؟ الرٹس صاف ہوں گے اور سابقہ ریکارڈ محفوظ رہے گا۔ پیغامات بھیجے نہیں جائیں گے اور قطار میں موجود پیغامات منسوخ نہیں ہوں گے۔"
 });
 
+
+Object.assign(translations.en, {
+  "party_balance_alerts": "Balance reversal alerts",
+  "party_balance_alerts_note": "Current posted balances across all branches. Review supplier advances, customer overpayments or posting errors. These are warnings, not blocked transactions.",
+  "supplier_balance_receivable": "Suppliers with receivable balances",
+  "customer_balance_payable": "Customers with payable balances"
+});
+
+Object.assign(translations.ur, {
+  "party_balance_alerts": "بیلنس کی نوعیت بدلنے کے الرٹس",
+  "party_balance_alerts_note": "تمام برانچوں کے موجودہ پوسٹ شدہ بیلنس۔ سپلائر کو پیشگی ادائیگی، کسٹمر کی زائد ادائیگی یا اندراج کی غلطی چیک کریں۔ یہ تنبیہ ہے؛ لین دین نہیں روکا جاتا۔",
+  "supplier_balance_receivable": "وصول طلب بیلنس والے سپلائر",
+  "customer_balance_payable": "قابل ادا بیلنس والے کسٹمر"
+});
