@@ -29,7 +29,7 @@
 		t("weekday_sat_short"),
 	];
 	const reportPurposeTooltip = (() => {
-		const key = mode === "control" ? "pending_returnables_purpose_tooltip" : "overdue_returnables_purpose_tooltip";
+		const key = mode === "control" ? "pending_returnables_purpose_tooltip" : "vendor_return_performance_help";
 		const value = t(key);
 		return value && value !== key ? value : "";
 	})();
@@ -39,7 +39,7 @@
 	<section class="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<div class="flex items-center gap-2">
-				<h1 class="text-xl font-display font-semibold tracking-tight text-ink sm:text-2xl"><%= mode === 'control' ? tt('pending_returnables', 'Returnables Control Dashboard') : tt('overdue_returnables', 'Vendor Returnables Performance') %></h1>
+				<h1 class="text-xl font-display font-semibold tracking-tight text-ink sm:text-2xl"><%= mode === 'control' ? tt('pending_returnables', 'Returnables Control Dashboard') : tt('vendor_return_performance', 'Vendor Return Performance') %></h1>
 				<% if (reportPurposeTooltip) { %>
 					<span class="inline-flex h-5 w-5 items-center justify-center rounded-full border border-slate-300 bg-white text-[10px] font-bold text-slate-600 cursor-help" title="<%= reportPurposeTooltip %>" aria-label="<%= reportPurposeTooltip %>">i</span>
 				<% } %>
@@ -49,6 +49,15 @@
 			<div class="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800"><%= tt("date_filters_auto_corrected", "Invalid date filters were auto-corrected.") %></div>
 		<% } %>
 
+        <nav class="mt-3 flex flex-wrap gap-2" aria-label="<%= t('returnable_reports') %>">
+          <% if (user?.isAdmin || (typeof can === 'function' && can('REPORT', 'pending_returnables', 'load'))) { %>
+            <a href="<%= controlPath %>" <%- mode === 'control' ? 'aria-current="page"' : '' %> class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold"><%= t('pending_returnables') %></a>
+          <% } %>
+          <% if (user?.isAdmin || (typeof can === 'function' && (can('REPORT', 'overdue_returnables_report', 'load') || can('REPORT', 'overdue_returnables', 'load')))) { %>
+            <a href="<%= vendorPath %>" <%- mode === 'vendor' ? 'aria-current="page"' : '' %> class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold"><%= t('vendor_return_performance') %></a>
+          <% } %>
+        </nav>
+        <% if (mode === 'vendor') { %><p class="mt-2 text-xs text-slate-500"><%= t('vendor_return_performance_help') %></p><% } %>
 		<form method="post" action="<%= reportPath %>" class="mt-3 max-w-6xl rounded-xl border border-slate-200 bg-slate-50/30 p-3 sm:p-4" data-returnables-report-form>
 			<input type="hidden" name="_csrf" value="<%= csrfToken %>">
 			<input type="hidden" name="load_report" value="1">
@@ -250,7 +259,7 @@
 		</div>
 
 		<div class="flex flex-col gap-3 border-b border-slate-200 px-2 py-3 sm:flex-row sm:items-center sm:justify-between">
-			<div class="text-sm font-semibold text-slate-700"><%= mode === 'control' ? tt('pending_returnables', 'Returnables Control Dashboard') : tt('overdue_returnables', 'Vendor Returnables Performance') %></div>
+			<div class="text-sm font-semibold text-slate-700"><%= mode === 'control' ? tt('pending_returnables', 'Returnables Control Dashboard') : tt('vendor_return_performance', 'Vendor Return Performance') %></div>
 			<div class="flex items-center gap-2">
 				<button class="cursor-pointer rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-slate-600 transition hover:border-slate-300 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40" type="button" data-download-button <%= reportLoaded && hasData ? '' : 'disabled' %>><%= tt('download', 'Download') %></button>
 				<button class="cursor-pointer rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-slate-600 transition hover:border-slate-300 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40" type="button" data-print-button <%= reportLoaded && hasData ? '' : 'disabled' %>><%= tt('print', 'Print') %></button>
@@ -334,11 +343,11 @@
 									<td class="px-3 py-2 text-center font-semibold"><%= formatQty(row.totalReturnedQty || 0) %></td>
 									<td class="px-3 py-2 text-center font-semibold"><%= formatQty(row.pendingQty || 0) %></td>
 									<td class="px-3 py-2 text-center font-semibold"><%= formatQty(row.overdueQty || 0) %></td>
-									<td class="px-3 py-2 text-center"><%= formatPct(row.avgReturnDays || 0) %></td>
-									<td class="px-3 py-2 text-center"><%= `${formatPct(row.onTimePercent || 0)}%` %></td>
+									<td class="px-3 py-2 text-center"><%= row.avgReturnDays == null ? '-' : formatPct(row.avgReturnDays) %></td>
+									<td class="px-3 py-2 text-center"><%= row.onTimePercent == null ? '-' : `${formatPct(row.onTimePercent)}%` %></td>
 									<td class="px-3 py-2 text-center"><%= Number(row.shortageCases || 0) %></td>
 									<td class="px-3 py-2 text-center"><%= Number(row.conditionVarianceCases || 0) %></td>
-									<td class="px-3 py-2 text-center"><span class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold <%= row.riskGrade === 'C' ? 'bg-rose-100 text-rose-700' : row.riskGrade === 'B' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700' %>"><%= row.riskGrade %></span></td>
+									<td class="px-3 py-2 text-center"><span class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold <%= row.riskGrade === 'C' ? 'bg-rose-100 text-rose-700' : row.riskGrade === 'B' ? 'bg-amber-100 text-amber-700' : row.riskGrade === 'A' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500' %>" title="<%= row.riskGrade ? t('returnables_vendor_risk_level') : t('vendor_timing_unavailable') %>"><%= row.riskGrade || '-' %></span></td>
 								</tr>
 							<% }) %>
 							<tr class="border-t border-slate-200 bg-slate-100" data-report-total-row>
@@ -363,7 +372,7 @@
 
 <%- include("../base/partials/basic-info-utils", {
 	t,
-	page: { titleKey: mode === 'control' ? 'pending_returnables' : 'overdue_returnables', autoCodeFromName: false },
+	page: { titleKey: mode === 'control' ? 'pending_returnables' : 'vendor_return_performance', autoCodeFromName: false },
 	basePath: reportPath,
 	modalOpen: false,
 	modalMode: "add"
@@ -490,3 +499,4 @@
 		render();
 	})();
 </script>
+

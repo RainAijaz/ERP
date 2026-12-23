@@ -5964,3 +5964,26 @@ Object.assign(translations.ur, {
   "bom_cost_bom_cycle": "بی او ایم میں دہراؤ یا گہرائی کی حد؛ مکمل تفصیل دستیاب نہیں",
   "bom_cost_missing_sfg_rate": "نیم تیار اسٹاک ریٹ موجود نہیں"
 });
+
+Object.assign(translations.en, {
+  "vendor_return_performance": "Vendor Return Performance",
+  "vendor_return_performance_help": "Compare return times, overdue work and condition issues by vendor. On-time rates use completed returns with a recorded due date and currently overdue cases. Missing due dates and open work not yet due do not reduce the score. A dash means there is no timing data to assess.",
+  "vendor_timing_unavailable": "No completed dated returns or overdue cases to assess.",
+  "whatsapp_message_center": "WhatsApp Message Center",
+  "whatsapp_message_center_description": "View sent messages, queued messages and delivery failures, and manage follow-up.",
+  "wa_mark_all_handled": "Mark All as Handled",
+  "wa_mark_all_handled_hint": "Clear all unresolved failed-message alerts in your accessible branches, across every page.",
+  "wa_confirm_mark_all_handled": "Mark all unresolved failed messages in your accessible branches as handled? This clears their alerts and keeps the history. It does not send messages or cancel queued messages."
+});
+
+Object.assign(translations.ur, {
+  "vendor_return_performance": "واپسی کے لحاظ سے وینڈر کی کارکردگی",
+  "vendor_return_performance_help": "ہر وینڈر کی واپسی کا وقت، تاخیر اور حالت کے مسائل دیکھیں۔ بروقت واپسی کی شرح میں صرف مقررہ تاریخ والے مکمل واپس شدہ کیس اور اس وقت تاخیر والے کیس شامل ہیں۔ بغیر مقررہ تاریخ یا ابھی مقررہ مدت میں موجود کام سے اسکور کم نہیں ہوگا۔ ڈیش کا مطلب وقت کے جائزے کے لیے معلومات موجود نہیں۔",
+  "vendor_timing_unavailable": "جائزے کے لیے مقررہ تاریخ والا مکمل واپس شدہ یا تاخیر والا کیس موجود نہیں۔",
+  "whatsapp_message_center": "واٹس ایپ پیغامات مرکز",
+  "whatsapp_message_center_description": "بھیجے گئے، قطار میں موجود اور ناکام پیغامات دیکھیں اور ضروری کارروائی کریں۔",
+  "wa_mark_all_handled": "سب پر کارروائی مکمل نشان لگائیں",
+  "wa_mark_all_handled_hint": "اپنی رسائی والی برانچوں کے تمام صفحات پر موجود ناکام پیغامات کے غیر حل شدہ الرٹس صاف کریں۔",
+  "wa_confirm_mark_all_handled": "اپنی رسائی والی برانچوں کے تمام غیر حل شدہ ناکام پیغامات پر کارروائی مکمل نشان لگائیں؟ الرٹس صاف ہوں گے اور سابقہ ریکارڈ محفوظ رہے گا۔ پیغامات بھیجے نہیں جائیں گے اور قطار میں موجود پیغامات منسوخ نہیں ہوں گے۔"
+});
+

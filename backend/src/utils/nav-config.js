@@ -68,7 +68,7 @@ const navConfig = [
           },
           {
             key: "whatsapp_notifications",
-            labelKey: "whatsapp_notification_failures",
+            labelKey: "whatsapp_message_center",
             scopeType: "SCREEN",
             scopeKey: "administration.whatsapp_notifications",
             moduleGroup: "Administration",
@@ -1016,7 +1016,7 @@ const navConfig = [
           },
           {
             key: "overdue_returnables_report",
-            labelKey: "overdue_returnables",
+            labelKey: "vendor_return_performance",
             scopeType: "REPORT",
             scopeKey: "overdue_returnables_report",
             moduleGroup: "Outward & Returnable",
@@ -1191,3 +1191,4 @@ module.exports = {
   getNavScopes,
   syncNavScopes,
 };
+
