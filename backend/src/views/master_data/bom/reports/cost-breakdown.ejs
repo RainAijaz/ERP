@@ -16,7 +16,7 @@
     const value = t(key);
     return value && value !== key ? value : fallback;
   };
-  const formatCost = (value) => formatNumberDisplay(value, { decimals: 4, fallback: "0" });
+  const formatCost = (value) => value == null ? t("bom_cost_incomplete") : formatNumberDisplay(value, { decimals: 4, fallback: "0" });
   const valuationLabel = (value) => {
     const v = String(value || "").toUpperCase();
     if (v === "WAC_FALLBACK_PURCHASE") return "WAC -> Purchase Fallback";
@@ -31,9 +31,9 @@
   };
   const labourAggLabel = (value) => {
     const v = String(value || "").toUpperCase();
-    if (v === "MAX") return "MAX (costliest labour only)";
-    if (v === "AVG") return "AVG (labours treated as alternatives)";
-    return "SUM (matches posted production cost)";
+    if (v === "MAX") return t("bom_cost_labour_max");
+    if (v === "AVG") return t("bom_cost_labour_avg");
+    return t("bom_cost_labour_sum");
   };
   const componentBadge = (value) => {
     const v = String(value || "").toUpperCase();
@@ -45,7 +45,7 @@
   const treeIndentStyle = (value) => `--bom-tree-indent: ${clampDepth(value)}; padding-inline-start: calc(var(--bom-tree-indent) * 18px);`;
   const treeLabel = (row) =>
     row?.row_type === "BOM"
-      ? (row.item_name || row.component_label || "-")
+      ? ([row.item_name, row.sku_code].filter(Boolean).join(" · ") || "-")
       : (row.component_label || "-");
 %>
 
@@ -67,7 +67,8 @@
       <div class="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
         <label class="flex flex-col gap-1.5">
           <span class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-600"><%= t("article_name") %></span>
-          <select name="item_ids" multiple data-searchable-select="true" data-searchable-variant="unified" data-searchable-multi-search="inline" class="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+          <select name="item_ids" multiple data-all-multi-select="true" data-searchable-select="true" data-searchable-variant="unified" data-searchable-multi-search="inline" class="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+            <option value="__ALL__" <%= selectedItemIds.length ? "" : "selected" %>><%= t("all") %></option>
             <% (options?.items || []).forEach((item) => { %>
               <option value="<%= item.id %>" <%= selectedItemIds.includes(Number(item.id)) ? "selected" : "" %>><%= `${item.name || item.id}${item.code ? ` (${item.code})` : ""}` %></option>
             <% }) %>
@@ -107,7 +108,7 @@
         </label>
 
         <label class="flex flex-col gap-1.5">
-          <span class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-600" title="<%= resolveText('labour_aggregation_hint', 'How several labour rows in the same department are combined. SUM matches what a production voucher actually posts (one costed line per labour); AVG/MAX treat the rows as alternatives.') %>"><%= resolveText("labour_aggregation", "Labour Aggregation") %></span>
+          <span class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-600" title="<%= t('bom_cost_labour_hint') %>"><%= resolveText("labour_aggregation", "Labour Aggregation") %></span>
           <select name="labour_aggregation" data-searchable-select="true" data-searchable-variant="unified" class="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
             <% (options?.labourAggregations || []).forEach((row) => { %>
               <% const value = String(row.value || "SUM"); %>
@@ -141,6 +142,24 @@
             <input type="hidden" name="branch_ids" value="<%= (options?.branches || []).map((row) => row.id).join(',') || (branchId || '') %>">
           <% } %>
         </label>
+
+        <label class="flex flex-col gap-1.5">
+          <span class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-600"><%= t("bom_cost_skus") %></span>
+          <select name="sku_ids" multiple data-searchable-select="true" data-searchable-variant="unified" data-searchable-multi-search="inline" data-all-multi-select="true" class="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+            <option value="__ALL__" <%= filters?.skuIds?.length ? "" : "selected" %>><%= t("all") %></option>
+            <% (options?.skus || []).forEach(sku => { %>
+              <option value="<%= sku.id %>" <%= (filters?.skuIds || []).includes(Number(sku.id)) ? "selected" : "" %>><%= sku.sku_code %></option>
+            <% }) %>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1.5">
+          <span class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-600"><%= t("bom_cost_quantity_pairs") %></span>
+          <input type="number" name="quantity_pairs" min="0.000001" max="1000000000" step="any" required value="<%= filters?.quantityPairs ?? 1 %>" class="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+        </label>
+        <label class="flex items-center gap-2 text-sm text-slate-700">
+          <input type="checkbox" name="show_average" value="1" <%= filters?.showAverage ? "checked" : "" %>>
+          <span><%= t("bom_cost_show_average") %></span>
+        </label>
       </div>
 
       <div class="mt-3 flex flex-wrap gap-2">
@@ -155,6 +174,9 @@
       <button type="button" class="inline-flex items-center rounded-xl border border-slate-300 bg-white px-3 py-1.5 max-lg:py-2.5 text-xs font-semibold uppercase tracking-widest text-slate-700 disabled:opacity-40" data-print-report <%= reportLoaded && summaryRows.length ? "" : "disabled" %>><%= t("print") %></button>
       <button type="button" class="inline-flex items-center rounded-xl bg-accent px-3 py-1.5 max-lg:py-2.5 text-xs font-semibold uppercase tracking-widest text-white shadow-sm disabled:opacity-40" data-download-report <%= reportLoaded && summaryRows.length ? "" : "disabled" %>><%= t("download") %></button>
     </div>
+    <% if (filters?.validationMessage) { %>
+      <div class="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700"><%= filters.validationMessage %></div>
+    <% } %>
     <% if (filters?.missingRequiredItem) { %>
       <div class="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700"><%= resolveText("bom_report_article_required", "Please select at least one article to generate this ledger.") %></div>
     <% } %>
@@ -170,9 +192,13 @@
         <div class="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs">RM: <%= formatCost(reportData?.totals?.rmCost || 0) %></div>
         <div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs">Labour: <%= formatCost(reportData?.totals?.labourCost || 0) %></div>
         <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs">SFG: <%= formatCost(reportData?.totals?.sfgCost || 0) %></div>
-        <div class="rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-xs"><span class="font-semibold"><%= t("total") %></span>: <%= formatCost(reportData?.totals?.totalCost || 0) %></div>
+        <div class="rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-xs"><span class="font-semibold"><%= t("total") %></span>: <%= formatCost(reportData?.totals?.totalCost) %></div>
       </div>
 
+      <p class="mb-3 text-sm text-slate-600"><%= t("bom_cost_sku_basis") %></p>
+      <% if (reportData?.totals?.complete === false) { %>
+        <div class="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700"><%= t("bom_cost_partial_note") %></div>
+      <% } %>
       <div class="overflow-x-auto rounded-2xl border border-slate-200">
         <table class="min-w-245 w-full text-sm" data-report-table>
           <thead class="bg-slate-100 text-slate-700">
@@ -180,12 +206,14 @@
               <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-[0.08em]">#</th>
               <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-[0.08em]"><%= t("code") %></th>
               <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-[0.08em]"><%= t("article_name") %></th>
+              <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-[0.08em]"><%= t("bom_cost_sku_variant") %></th>
               <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-[0.08em]"><%= t("bom_stage") %></th>
               <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-[0.08em]"><%= t("version") %></th>
-              <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-[0.08em]" title="<%= resolveText('bom_cost_basis_hint', 'Costs below are for one BOM lot of this many pairs.') %>"><%= resolveText("output_pairs", "Output (Pairs)") %></th>
-              <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-[0.08em]">RM</th>
-              <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-[0.08em]">Labour</th>
-              <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-[0.08em]">SFG</th>
+              <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-[0.08em]" title="<%= t("bom_cost_quantity_basis") %>"><%= t("bom_cost_quantity_pairs") %></th>
+              <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-[0.08em]"><%= t("bom_cost_component_cost") %></th>
+              <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-[0.08em]"><%= t("bom_cost_finished_materials") %></th>
+              <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-[0.08em]"><%= t("bom_cost_finished_labour") %></th>
+              <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-[0.08em]"><%= t("bom_cost_per_pair") %></th>
               <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-[0.08em]"><%= t("total") %></th>
             </tr>
           </thead>
@@ -195,19 +223,31 @@
                 <td class="px-3 py-2"><%= idx + 1 %></td>
                 <td class="px-3 py-2"><%= row.bom_no || "-" %></td>
                 <td class="px-3 py-2"><%= row.item_name || "-" %></td>
+                <td class="px-3 py-2"><span class="font-semibold"><%= row.sku_code %></span><div class="text-xs text-slate-500"><%= [row.color_name, row.size_name, row.grade_name, row.packing_name].filter(Boolean).join(" / ") %></div></td>
                 <td class="px-3 py-2"><%= t(String(row.level || "").toLowerCase()) || row.level || "-" %></td>
                 <td class="px-3 py-2">V<%= row.version_no || "-" %></td>
                 <td class="px-3 py-2 text-right"><%= formatNumberDisplay(row.output_pairs || 0, { decimals: 3, fallback: "0" }) %></td>
-                <td class="px-3 py-2 text-right"><%= formatCost(row.rm_cost || 0) %></td>
-                <td class="px-3 py-2 text-right"><%= formatCost(row.labour_cost || 0) %></td>
-                <td class="px-3 py-2 text-right"><%= formatCost(row.sfg_cost || 0) %></td>
-                <td class="px-3 py-2 text-right font-semibold"><%= formatCost(row.total_cost || 0) %></td>
+                <td class="px-3 py-2 text-right"><%= formatCost(row.upper_cost) %></td>
+                <td class="px-3 py-2 text-right"><%= formatCost(row.finished_material_cost) %></td>
+                <td class="px-3 py-2 text-right"><%= formatCost(row.finished_labour_cost) %></td>
+                <td class="px-3 py-2 text-right font-semibold"><%= formatCost(row.cost_per_pair) %></td>
+                <td class="px-3 py-2 text-right font-semibold"><%= formatCost(row.total_cost) %>
+                  <% (row.warnings || []).forEach(key => { %><div class="text-xs font-normal text-amber-700"><%= t(key) %></div><% }) %>
+                </td>
               </tr>
             <% }) %>
           </tbody>
         </table>
       </div>
 
+      <% if ((reportData?.averages || []).length) { %>
+        <div class="mt-4 rounded-xl border border-slate-200 p-3">
+          <p class="text-sm font-semibold"><%= t("bom_cost_average_basis") %></p>
+          <% reportData.averages.forEach(row => { %>
+            <p class="mt-2 text-sm"><%= row.item_name %> (<%= row.bom_no %>) · <%= row.sku_count %> <%= t("bom_cost_skus") %>: <strong><%= formatCost(row.cost_per_pair) %></strong> <%= t("bom_cost_per_pair") %></p>
+          <% }) %>
+        </div>
+      <% } %>
       <div class="mt-4 overflow-x-auto rounded-2xl border border-slate-200">
         <table class="min-w-370 w-full text-sm" data-tree-grid="bom-cost-breakdown">
           <thead class="bg-slate-100 text-slate-700">
@@ -255,10 +295,10 @@
                   <span class="inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] <%= componentBadge(row.component_type) %>"><%= row.component_type || "-" %></span>
                 </td>
                 <td class="px-3 py-2"><%= row.component_label || "-" %></td>
-                <td class="px-3 py-2 text-right"><%= row.qty === null || typeof row.qty === 'undefined' ? '-' : formatNumberDisplay(row.qty, { decimals: 3, fallback: "0" }) %></td>
-                <td class="px-3 py-2 text-right"><%= row.unit_rate === null || typeof row.unit_rate === 'undefined' ? '-' : formatCost(row.unit_rate || 0) %></td>
-                <td class="px-3 py-2 text-right font-semibold"><%= formatCost(row.line_cost || 0) %></td>
-                <td class="px-3 py-2"><%= row.rate_source || "-" %></td>
+                <td class="px-3 py-2 text-right"><%= row.qty === null || typeof row.qty === 'undefined' ? '-' : formatNumberDisplay(row.qty, { decimals: 3, fallback: "0" }) %> <%= row.uom_code || "" %></td>
+                <td class="px-3 py-2 text-right"><%= row.unit_rate === null || typeof row.unit_rate === 'undefined' ? '-' : formatCost(row.unit_rate) %></td>
+                <td class="px-3 py-2 text-right font-semibold"><%= formatCost(row.line_cost) %></td>
+                <td class="px-3 py-2"><%= row.rate_source ? resolveText(row.rate_source, row.rate_source) : "-" %></td>
                 <td class="px-3 py-2 text-right <%= (Number(row.variance_pct || 0) <= -5) ? 'text-rose-700 font-semibold' : '' %>"><%= row.variance_pct === null || typeof row.variance_pct === 'undefined' ? '-' : formatNumberDisplay(row.variance_pct, { decimals: 2, fallback: "0" }) %></td>
               </tr>
             <% }) %>
