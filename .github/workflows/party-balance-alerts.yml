@@ -1,7 +1,5 @@
 name: Party balance alerts checks
 on:
-  push:
-    branches: [fix/party-balance-alerts]
   pull_request:
     paths:
       - 'backend/src/**'

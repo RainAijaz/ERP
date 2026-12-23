@@ -83,8 +83,10 @@ const startPartyBalanceAlertWorker = ({ knex }) => {
 
   const connect = async () => {
     if (stopped) return;
+    const settings = knex.client.connectionSettings;
     const connection = new Client({
-      ...knex.client.connectionSettings, application_name: "erp-party-balance-alerts",
+      ...(typeof settings === "string" ? { connectionString: settings } : settings),
+      application_name: "erp-party-balance-alerts",
     });
     client = connection;
     connection.on("notification", (message) => {
