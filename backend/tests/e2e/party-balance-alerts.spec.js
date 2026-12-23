@@ -64,3 +64,73 @@ test("shared layout and dashboard templates compile", () => {
     expect(() => ejs.compile(fs.readFileSync(filename, "utf8"), { filename })).not.toThrow();
   }
 });
+
+
+function liveScripts(locals) {
+  const filename = path.resolve(__dirname, "../../src/views/base/layouts/main.ejs");
+  const source = fs.readFileSync(filename, "utf8");
+  return ["// Live approval event stream", "// Notifications bell:"].map((marker) => {
+    const at = source.indexOf(marker);
+    const start = source.lastIndexOf("<script>", at);
+    const end = source.indexOf("</script>", at) + "</script>".length;
+    return ejs.render(source.slice(start, end), locals, { filename });
+  }).join("\n");
+}
+
+for (const locale of ["en", "ur"]) {
+  test("live supplier reversal appears immediately in the existing bell and popup: " + locale, async ({ page }) => {
+    const t = (key) => resolveTranslation(locale, key);
+    const scripts = liveScripts({ locale, t, user: { id: 1, isAdmin: true }, csrfToken: "test-token" });
+    await page.route("http://live.test/**", (route) => {
+      if (new URL(route.request().url()).pathname === "/notifications") {
+        return route.fulfill({ json: { unreadCount: 0, items: [] } });
+      }
+      return route.fulfill({ contentType: "text/html", body:
+        '<!doctype html><html><head><meta charset="utf-8"><style>.hidden{display:none}</style></head><body>' +
+        '<div data-notif-root><button data-notif-toggle></button><div data-notif-panel class="hidden"><div data-notif-list></div><button data-notif-readall></button></div><span data-notif-badge></span></div>' +
+        '<script>window.EventSource=class{constructor(){window.fakeSource=this;this.handlers={}}addEventListener(name,fn){this.handlers[name]=fn}close(){}};</script>' +
+        scripts + "</body></html>" });
+    });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto("http://live.test");
+    await expect.poll(() => page.evaluate(() => Boolean(window.erpNotifyBell && window.fakeSource))).toBe(true);
+    await expect(page.locator("[data-notif-empty]")).toHaveCount(1);
+    await page.evaluate(() => window.fakeSource.handlers.notification({
+      data: JSON.stringify({
+        id: "1", type: "PARTY_BALANCE_REVERSAL", recipientUserId: "1", unreadCount: 1,
+        link: "/reports/purchases/supplier-ledger?party_id=1&load_report=1",
+        context_json: { partyType: "SUPPLIER", name: "Supplier A", nameUr: "سپلائر", amount: "500", direction: "receivable" },
+      }),
+    }));
+    await expect(page.locator("[data-notif-toast]")).toBeVisible();
+    await expect(page.locator("[data-notif-toast]")).toContainText(t("supplier_balance_receivable"));
+    await expect(page.locator("[data-notif-toast]")).toContainText("500.00");
+    await expect(page.locator("[data-notif-badge]")).toHaveText("1");
+    expect(errors).toEqual([]);
+  });
+}
+
+test("non-admin browser cannot display a forwarded balance notification", async ({ page }) => {
+  const scripts = liveScripts({
+    locale: "en", t: (key) => resolveTranslation("en", key),
+    user: { id: 2, isAdmin: false }, csrfToken: "test-token",
+  });
+  await page.route("http://restricted.test/**", (route) => {
+    if (new URL(route.request().url()).pathname === "/notifications") {
+      return route.fulfill({ json: { unreadCount: 0, items: [] } });
+    }
+    return route.fulfill({ contentType: "text/html", body:
+      '<!doctype html><html><head><meta charset="utf-8"></head><body>' +
+      '<div data-notif-root><button data-notif-toggle></button><div data-notif-panel><div data-notif-list></div><button data-notif-readall></button></div><span data-notif-badge></span></div>' +
+      '<script>window.EventSource=class{constructor(){this.handlers={}}addEventListener(name,fn){this.handlers[name]=fn}close(){}};</script>' +
+      scripts + "</body></html>" });
+  });
+  await page.goto("http://restricted.test");
+  await page.evaluate(() => window.erpNotifyBell.onRemote({
+    id: "1", type: "PARTY_BALANCE_REVERSAL", recipientUserId: "1", unreadCount: 1,
+    context_json: { partyType: "SUPPLIER", name: "Private supplier", amount: "500", direction: "receivable" },
+  }));
+  await expect(page.locator("[data-notif-item]")).toHaveCount(0);
+  await expect(page.locator("[data-notif-toast]")).toHaveCount(0);
+});

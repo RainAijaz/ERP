@@ -226,3 +226,33 @@ dbtest("PostgreSQL notifications reach the admin live stream after commit", asyn
     await stop();
   }
 });
+
+
+test("balance-alert route rejects guests/restricted users before reading company balances", async () => {
+  const handlers = new Map();
+  const router = { use() {}, post() {}, get(route, ...callbacks) { handlers.set(route, callbacks.at(-1)); } };
+  let reads = 0;
+  const filename = path.join(root, "src/routes/ui-routes.js");
+  const context = { module: { exports: {} }, console, require: (name) => {
+    if (name === "express") return { Router: () => router };
+    if (name === "../middleware/access/role-permissions") return { requirePermission: () => () => {} };
+    if (name === "../services/administration/party-balance-alert-service") {
+      return { loadPartyBalanceAlerts: async () => { reads++; return { total: 0, items: [] }; } };
+    }
+    return {};
+  } };
+  vm.runInNewContext(fs.readFileSync(filename, "utf8"), context, { filename });
+  const handler = handlers.get("/dashboard/balance-alerts");
+  const response = () => ({ code: 200, status(code) { this.code = code; return this; },
+    json(body) { this.body = body; return this; }, set() {} });
+  for (const [user, status] of [[null, 401], [{ id: 2, isAdmin: false }, 403]]) {
+    const res = response();
+    await handler({ user }, res, (error) => { throw error; });
+    assert.equal(res.code, status);
+    assert.equal(reads, 0);
+  }
+  const res = response();
+  await handler({ user: { id: 1, isAdmin: true } }, res, (error) => { throw error; });
+  assert.equal(reads, 1);
+  assert.equal(res.body.status, "ok");
+});
