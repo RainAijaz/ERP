@@ -811,6 +811,7 @@
         const OWNER_KEY = "approval_live_owner_v1";
         const BROADCAST_KEY = "approval_live_event_v1";
         const NOTIF_BROADCAST_KEY = "approval_live_notif_v1";
+        const BALANCE_BROADCAST_KEY = "party_balance_changed_v1";
         const DISMISS_KEY = "approval_live_dismissed";
         const OWNER_TTL_MS = 45000;
         const OWNER_HEARTBEAT_MS = 12000;
@@ -906,6 +907,17 @@
             } catch (err) {
               // ignore
             }
+          });
+          source.addEventListener("party_balance_changed", () => {
+            window.erpNotifyBell?.refresh();
+            window.dispatchEvent(new Event("erp:party-balance-changed"));
+            if (storageEnabled) {
+              localStorage.setItem(BALANCE_BROADCAST_KEY, JSON.stringify({ tabId, ts: now() }));
+            }
+          });
+          source.addEventListener("ready", () => {
+            window.erpNotifyBell?.refresh();
+            window.dispatchEvent(new Event("erp:party-balance-changed"));
           });
           source.addEventListener("error", () => {
             // Browser will auto-retry SSE; no manual reconnect needed.
@@ -1009,6 +1021,11 @@
             const nextCount = getDecisionCount() + 1;
             setDecisionCount(nextCount);
             renderToast(packet.payload);
+            return;
+          }
+          if (event.key === BALANCE_BROADCAST_KEY) {
+            window.erpNotifyBell?.refresh();
+            window.dispatchEvent(new Event("erp:party-balance-changed"));
             return;
           }
           if (event.key === NOTIF_BROADCAST_KEY) {
@@ -1133,6 +1150,10 @@
           newApproval: "<%= t('new_approval_request') %>",
           open: "<%= t('open') %>",
           empty: "<%= t('no_notifications') %>",
+          supplierReceivable: <%- JSON.stringify(t('supplier_balance_receivable')).replace(/</g, '\\u003c') %>,
+          customerPayable: <%- JSON.stringify(t('customer_balance_payable')).replace(/</g, '\\u003c') %>,
+          receivable: <%- JSON.stringify(t('receivable')).replace(/</g, '\\u003c') %>,
+          payable: <%- JSON.stringify(t('payable')).replace(/</g, '\\u003c') %>,
         };
         const toggleBtn = root.querySelector("[data-notif-toggle]");
         const panel = root.querySelector("[data-notif-panel]");
@@ -1148,10 +1169,23 @@
             .replace(/"/g, "&quot;")
             .replace(/'/g, "&#39;");
 
-        const displayTitle = (item) =>
-          item && item.type === "APPROVAL_PENDING"
-            ? LABELS.newApproval
-            : (item && item.title) || LABELS.newApproval;
+        const isBalance = (item) => item?.type === "PARTY_BALANCE_REVERSAL";
+        const balanceVisible = (item) => !isBalance(item) ||
+          (<%- JSON.stringify(Boolean(user?.isAdmin)) %> &&
+            (!item.recipientUserId || String(item.recipientUserId) === <%- JSON.stringify(String(user?.id || "")) %>));
+        const displayTitle = (item) => isBalance(item)
+          ? (item.context_json?.partyType === "SUPPLIER" ? LABELS.supplierReceivable : LABELS.customerPayable)
+          : item?.type === "APPROVAL_PENDING" ? LABELS.newApproval : item?.title || LABELS.newApproval;
+        const displayBody = (item) => {
+          if (!isBalance(item) || !item.context_json) return item?.body || "";
+          const context = item.context_json;
+          const name = <%- JSON.stringify(String(locale).startsWith("ur")) %>
+            ? context.nameUr || context.name : context.name;
+          const amount = new Intl.NumberFormat("en-PK", {
+            minimumFractionDigits: 2, maximumFractionDigits: 2,
+          }).format(Number(context.amount));
+          return name + " · " + (context.direction === "receivable" ? LABELS.receivable : LABELS.payable) + ": " + amount;
+        };
 
         const setBadge = (count) => {
           const n = Number(count) || 0;
@@ -1192,7 +1226,7 @@
                   displayTitle(item),
                 )}</p>
                 <p class="mt-0.5 line-clamp-2 text-xs text-slate-500">${escapeHtml(
-                  item.body,
+                  displayBody(item),
                 )}</p>
               </div>
             </div>`;
@@ -1278,7 +1312,7 @@
                 </svg>
               </button>
             </div>`;
-          wrap.querySelector("p.text-sm").textContent = payload.body || "";
+          wrap.querySelector("p.text-sm").textContent = displayBody(payload);
           const remove = () => wrap.remove();
           wrap.querySelector("[data-notif-close]").addEventListener("click", remove);
           wrap
@@ -1312,11 +1346,13 @@
         // ---- Public hooks used by the SSE stream IIFE ----
         window.erpNotifyBell = {
           onLive: (payload) => {
+            if (!balanceVisible(payload)) return;
             prependItem({ ...payload, is_read: false });
             setBadge(payload.unreadCount);
             showToast(payload);
           },
           onRemote: (payload) => {
+            if (!balanceVisible(payload)) return;
             prependItem({ ...payload, is_read: false });
             setBadge(payload.unreadCount);
           },

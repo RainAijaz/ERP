@@ -25,6 +25,7 @@ const uiFlash = require("./middleware/core/ui-flash");
 const notFound = require("./middleware/errors/not-found");
 const errorHandler = require("./middleware/errors/error-handler");
 const knex = require("./db/knex");
+const { startPartyBalanceAlertWorker } = require("./services/administration/party-balance-alert-worker");
 const { navConfig, syncNavScopes } = require("./utils/nav-config");
 const {
   initWhatsApp,
@@ -228,6 +229,8 @@ if (process.env.WHATSAPP_PAYMENT_NOTIFY_ENABLED !== "0") {
 // WhatsApp session profile so the NEXT start hangs and never reaches "ready"
 // (every payment/rate message then queues forever). Tearing everything down
 // here lets the process exit well within systemd's TimeoutStopSec.
+const stopPartyBalanceAlerts = startPartyBalanceAlertWorker({ knex });
+
 let shuttingDown = false;
 const gracefulShutdown = async (signal) => {
   if (shuttingDown) return;
@@ -243,6 +246,7 @@ const gracefulShutdown = async (signal) => {
 
   try {
     stopWhatsAppRetryWorker();
+    await stopPartyBalanceAlerts();
     await new Promise((resolve) => server.close(resolve));
     await shutdownWhatsApp();
     await knex.destroy();

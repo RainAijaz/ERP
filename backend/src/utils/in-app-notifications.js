@@ -7,6 +7,19 @@
 
 const { getActiveApprovalUserIds } = require("./approval-notifications");
 const { notifyUser } = require("./approval-events");
+const { adminRoleSqlPredicate } = require("./admin-role");
+const { TYPE: BALANCE_ALERT_TYPE } = require("../services/administration/party-balance-alert-service");
+
+// Recheck current roles when reading history too: a demoted admin must not
+// retain access to company-wide balance warnings in the bell or unread count.
+const applyNotificationVisibility = (qb, knex, userId, predicate) => qb.where(function visibleNotification() {
+  this.whereNot("type", BALANCE_ALERT_TYPE).orWhereExists(function activeAdmin() {
+    this.select(knex.raw("1")).from("erp.users as u")
+      .join("erp.role_templates as rt", "rt.id", "u.primary_role_id")
+      .where("u.id", userId).whereRaw(predicate)
+      .whereRaw("lower(trim(u.status)) = 'active'");
+  });
+});
 
 const NOTIFICATION_TYPE_APPROVAL_PENDING = "APPROVAL_PENDING";
 // A request the recipient RAISED has been decided (currently: rejected).
@@ -17,8 +30,10 @@ const RECENT_LIMIT = 20;
 
 const getUnreadCount = async (knex, userId) => {
   if (!userId) return 0;
+  const predicate = await adminRoleSqlPredicate({ table: "rt" });
   const row = await knex("erp.notification")
     .where({ user_id: userId, is_read: false })
+    .modify((qb) => applyNotificationVisibility(qb, knex, userId, predicate))
     .count({ count: "*" })
     .first();
   return Number(row?.count || 0);
@@ -26,9 +41,11 @@ const getUnreadCount = async (knex, userId) => {
 
 const listNotifications = async (knex, userId, { limit = RECENT_LIMIT } = {}) => {
   if (!userId) return { unreadCount: 0, items: [] };
+  const predicate = await adminRoleSqlPredicate({ table: "rt" });
   const [items, unreadCount] = await Promise.all([
     knex("erp.notification")
       .where({ user_id: userId })
+      .modify((qb) => applyNotificationVisibility(qb, knex, userId, predicate))
       .orderBy("created_at", "desc")
       .limit(limit)
       .select(
@@ -40,6 +57,7 @@ const listNotifications = async (knex, userId, { limit = RECENT_LIMIT } = {}) =>
         "link",
         "is_read",
         "created_at",
+        "context_json",
       ),
     getUnreadCount(knex, userId),
   ]);
