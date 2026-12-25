@@ -7,7 +7,9 @@ const { localizedNameSelect } = require("../../utils/localized-name");
 
 const normalizeReportArticleFilters = (input = {}) => {
   const parse = (value) => {
-    const values = Array.isArray(value) ? value : value == null ? [] : [value];
+    const values = Array.isArray(value) ? value
+      : value && typeof value === "object" ? Object.values(value)
+      : value == null ? [] : [value];
     const tokens = values.flatMap(entry => String(entry).split(",")).map(entry => entry.trim()).filter(Boolean);
     if (tokens.some(token => !["ALL", "__ALL__"].includes(token.toUpperCase()) && (!/^[1-9]\d*$/.test(token) || !Number.isSafeInteger(Number(token))))) {
       throw new HttpError(400, "error_invalid_id");

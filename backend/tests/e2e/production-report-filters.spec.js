@@ -2,6 +2,9 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
 const ejs = require('ejs');
+const express = require('express');
+const { normalizeReportArticleFilters } = require('../../src/services/inventory/report-article-filter-service');
+test.afterAll(async()=>{ await require('../../src/db/knex').destroy(); });
 
 const root = path.resolve(__dirname, '../..');
 function render(locale = 'en', selected = {}) {
@@ -94,3 +97,37 @@ test('searchable dropdown clicks enforce exclusive ALL and send the chosen artic
   const payload=await page.locator('form[data-production-control-filter-form]').evaluate(form=>new FormData(form).getAll('article_ids'));
   expect(payload).toEqual(['12']);
 });
+
+for (const locale of ['en','ur']) {
+  test(`multiple articles survive actual POST and repeated Load (${locale})`,async ({page})=>{
+    const app=express();
+    app.use(express.urlencoded({extended:false}));
+    const bodies=[];
+    app.get('/reports/production/control',(req,res)=>res.send(render(locale)));
+    app.post('/reports/production/control',(req,res)=>{
+      bodies.push(req.body);
+      res.send(render(locale,normalizeReportArticleFilters(req.body)));
+    });
+    const server=await new Promise(resolve=>{const server=app.listen(0,'127.0.0.1',()=>resolve(server));});
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/reports/production/control`);
+      await page.locator('[data-advanced-filter-toggle]').click();
+      const wrapper=page.locator('[data-searchable-wrapper]').filter({has:page.locator('select[name="article_ids"]')});
+      await wrapper.locator('input[type="text"]').click();
+      await wrapper.getByRole('button',{name:'Article A',exact:true}).click();
+      await wrapper.getByRole('button',{name:'Article B',exact:true}).click();
+      expect(await selected(page,'article_ids')).toEqual(['11','12']);
+      await page.locator('button[type="submit"]').click();
+      await expect.poll(()=>bodies.length).toBe(1);
+      expect(Object.values(bodies[0].article_ids)).toEqual(['11','12']);
+      expect(await selected(page,'article_ids')).toEqual(['11','12']);
+      await expect(page.locator('[data-advanced-filter-panel]')).toBeVisible();
+      await expect(wrapper.locator('[data-chip-value="11"]')).toBeVisible();
+      await expect(wrapper.locator('[data-chip-value="12"]')).toBeVisible();
+      await page.locator('button[type="submit"]').click();
+      await expect.poll(()=>bodies.length).toBe(2);
+      expect(Object.values(bodies[1].article_ids)).toEqual(['11','12']);
+      expect(await selected(page,'article_ids')).toEqual(['11','12']);
+    } finally { await new Promise(resolve=>server.close(resolve)); }
+  });
+}

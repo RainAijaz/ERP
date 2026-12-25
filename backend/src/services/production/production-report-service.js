@@ -135,13 +135,7 @@ const normalizeDateRange = (input = {}) => {
   return { fromDate, toDate };
 };
 
-const normalizeIdList = (value) => [
-  ...new Set(
-    parseList(value)
-      .map((entry) => Number(entry))
-      .filter((entry) => Number.isInteger(entry) && entry > 0),
-  ),
-];
+const normalizeIdList = (value) => toIdListWithAll(value);
 
 const normalizeProductionType = (value) => {
   const normalized = String(value || "ALL")

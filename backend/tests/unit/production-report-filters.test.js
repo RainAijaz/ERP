@@ -89,6 +89,8 @@ check('each production filter restricts the actual database rows', async () => {
   const cases = [
     [{}, [1,2,3,4,5]], [{ article_ids: '11' }, [1,2,5]],
     [{ article_ids: ['11,12'] }, [1,2,3,5]], [{ sku_ids: '102' }, [3]],
+    [{ article_ids: {0:'11',1:'12'} }, [1,2,3,5]],
+    [{ sku_ids: {0:'101',1:'102'} }, [1,2,3,5]],
     [{ category_ids: '1' }, [1,2,4,5]], [{ category_ids: ['1,2'] }, [1,2,3,4,5]],
     [{ product_group_ids: '2' }, [3]], [{ product_subgroup_ids: '2' }, [3]],
     [{ department_ids: '2' }, [2]], [{ labour_ids: '1' }, [1,5]],
@@ -127,6 +129,7 @@ check('restricted users stay within branch access, including explicit outside-br
 });
 check('invalid article IDs and reversed dates fail instead of silently widening results', async () => {
   await assert.rejects(run({ article_ids: '11 OR 1=1' }));
+  await assert.rejects(run({ article_ids: {0:'11',1:'12 OR 1=1'} }));
   await assert.rejects(run({ sku_ids: '-1' }));
   await assert.rejects(run({ from_date: '2026-12-24', to_date: '2026-12-23' }));
 });

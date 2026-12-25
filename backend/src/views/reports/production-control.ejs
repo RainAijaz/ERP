@@ -119,7 +119,7 @@
             type="button"
             class="relative inline-flex h-10 w-10 items-center justify-center self-end rounded-lg border border-slate-300 bg-white text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
             data-advanced-filter-toggle
-            aria-expanded="false"
+            aria-expanded="<%= advancedFilterCount > 0 ? 'true' : 'false' %>"
             aria-label="<%= advancedFiltersLabel %>"
             title="<%= advancedFiltersLabel %>"
           >
@@ -243,7 +243,7 @@
           </div>
         </div>
 
-        <div class="hidden space-y-3 rounded-2xl border border-slate-200/80 bg-white/70 p-3" data-advanced-filter-panel>
+        <div class="<%= advancedFilterCount > 0 ? '' : 'hidden ' %>space-y-3 rounded-2xl border border-slate-200/80 bg-white/70 p-3" data-advanced-filter-panel>
           <%- include('../base/partials/report-article-filters') %>
 
           <div class="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-12">
