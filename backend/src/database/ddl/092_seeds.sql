@@ -89,7 +89,8 @@ VALUES
   ('SKU_BULK_RATE_UPDATE',  'SKU Bulk Rate Update', 'Bulk sale-rate change for SKU variants queued for approval'),
   ('PACKAGING_CONVERSION_RULE', 'Packaging conversion rule', 'Article-specific sale-time packing conversion'),
   ('SKU_BULK_CREATE',       'SKU Bulk Create', 'All SKU variants of one Add-SKUs submission queued for approval as one request'),
-  ('REPORT',                'Report',      'Report screen opened or run by a user')
+  ('REPORT',                'Report',      'Report screen opened or run by a user'),
+  ('WHATSAPP_NOTIFICATION', 'WhatsApp Notification', 'WhatsApp notification handling audit activity')
 ON CONFLICT (code) DO NOTHING;
 
 
