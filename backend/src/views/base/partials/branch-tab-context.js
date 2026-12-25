@@ -60,10 +60,11 @@
   ['click', 'auxclick', 'contextmenu'].forEach(type => document.addEventListener(type, pinLink, true));
   const pinForm = (form) => {
     if (!(form instanceof HTMLFormElement)) return;
-    const action = localUrl(form.action);
+    // Named controls such as Activity Log's "action" select shadow form.action.
+    const action = localUrl(form.getAttribute('action') || location.href);
     if (!action) return;
     action.searchParams.delete('branch_switch');
-    form.action = action.href;
+    form.setAttribute('action', action.href);
     if (!form.querySelector('[name="branch_id"]')) {
       const input = document.createElement('input');
       input.type = 'hidden'; input.name = 'branch_id'; input.value = branch;
