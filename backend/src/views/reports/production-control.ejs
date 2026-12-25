@@ -17,6 +17,7 @@
   const selectedLabourIds = Array.isArray(filters?.labourIds) ? filters.labourIds : [];
   const selectedProductGroupIds = Array.isArray(filters?.productGroupIds) ? filters.productGroupIds : [];
   const selectedProductSubgroupIds = Array.isArray(filters?.productSubgroupIds) ? filters.productSubgroupIds : [];
+  const selectedCategoryIds = Array.isArray(filters?.categoryIds) ? filters.categoryIds : [];
   const selectedArticleIds = Array.isArray(filters?.articleIds) ? filters.articleIds : [];
   const selectedSkuIds = Array.isArray(filters?.skuIds) ? filters.skuIds : [];
   const selectedProductionType = String(filters?.productionType || "ALL").toUpperCase();
@@ -213,6 +214,11 @@
 
         <%- include('../base/partials/report-multi-select',{name:'labour_ids',labelKey:'labours',selected:[...selectedLabourIds,...(filters.labourUnassigned ? ['__UNASSIGNED__'] : [])],entries:[...(options.labours || []),{id:'__UNASSIGNED__',labelKey:'production_report_unassigned'}]}) %>
 
+        <%- include('../base/partials/report-multi-select', {
+          name: 'category_ids', labelKey: 'category', selected: selectedCategoryIds,
+          entries: options.categories || [],
+        }) %>
+
         <div class="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-12">
           <label class="text-sm font-semibold text-slate-700 sm:col-span-3"><%= t("product_groups") %></label>
           <div class="sm:col-span-9">
@@ -231,34 +237,14 @@
             <select name="product_subgroup_ids" multiple data-searchable-select="true" data-searchable-variant="unified" data-searchable-multi-search="inline" data-all-multi-select="true" class="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
               <option value="<%= allMultiOptionValue %>" <%= subgroupAllSelected ? "selected" : "" %>><%= t("all") %></option>
               <% (options?.productSubgroups || []).forEach((subgroup) => { %>
-                <option value="<%= subgroup.id %>" <%= selectedProductSubgroupIds.includes(Number(subgroup.id)) ? "selected" : "" %>><%= subgroup.name %></option>
+                <option value="<%= subgroup.id %>" data-group-id="<%= subgroup.group_id || '' %>" <%= selectedProductSubgroupIds.includes(Number(subgroup.id)) ? "selected" : "" %>><%= subgroup.name %></option>
               <% }) %>
             </select>
           </div>
         </div>
 
         <div class="hidden space-y-3 rounded-2xl border border-slate-200/80 bg-white/70 p-3" data-advanced-filter-panel>
-          <div class="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-12">
-            <label class="text-sm font-semibold text-slate-700 sm:col-span-3"><%= articlesLabel %></label>
-            <div class="sm:col-span-9">
-              <select name="article_ids" multiple data-searchable-select="true" data-searchable-variant="unified" data-searchable-multi-search="inline" data-all-multi-select="true" class="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-                <option value="<%= allMultiOptionValue %>" <%= articleAllSelected ? "selected" : "" %>><%= t("all") %></option>
-                <% (options?.articles || []).forEach((article) => { %>
-                  <option value="<%= article.id %>" <%= selectedArticleIds.includes(Number(article.id)) ? "selected" : "" %>><%= article.name %></option>
-                <% }) %>
-              </select>
-            </div>
-          </div>
-
-          <%- include('../base/partials/report-multi-select', {
-            name: 'sku_ids',
-            labelKey: 'skus',
-            selected: selectedSkuIds,
-            entries: (options?.skus || []).map(sku => ({
-              id: sku.id,
-              name: `${sku.sku_code || '-'} - ${sku.article_name || '-'}`,
-            })),
-          }) %>
+          <%- include('../base/partials/report-article-filters') %>
 
           <div class="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-12">
             <label class="text-sm font-semibold text-slate-700 sm:col-span-3"><%= t("production_type") %></label>
@@ -622,3 +608,4 @@
     }
   })();
 </script>
+

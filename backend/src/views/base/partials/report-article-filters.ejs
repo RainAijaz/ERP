@@ -4,7 +4,7 @@
   <div class="sm:col-span-9">
     <select name="article_ids" multiple data-report-article-select data-searchable-select="true" data-searchable-variant="unified" data-searchable-multi-search="inline" data-all-multi-select="true" class="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
       <option value="__ALL__" <%= !filters.articleIds?.length ? 'selected' : '' %>><%= t('all') %></option>
-      <% articleFilterData.articles.forEach(row => { %><option value="<%= row.id %>" data-item-type="<%= row.item_type %>" data-group-id="<%= row.group_id || '' %>" data-subgroup-id="<%= row.subgroup_id || '' %>" <%= filters.articleIds?.includes(Number(row.id)) ? 'selected' : '' %>><%= row.name %></option><% }) %>
+      <% articleFilterData.articles.forEach(row => { %><option value="<%= row.id %>" data-category-id="<%= row.category_id || '' %>" data-item-type="<%= row.item_type %>" data-group-id="<%= row.group_id || '' %>" data-subgroup-id="<%= row.subgroup_id || '' %>" <%= filters.articleIds?.includes(Number(row.id)) ? 'selected' : '' %>><%= row.name %></option><% }) %>
     </select>
   </div>
 </div>
@@ -13,8 +13,9 @@
   <div class="sm:col-span-9">
     <select name="sku_ids" multiple data-report-sku-select data-searchable-select="true" data-searchable-variant="unified" data-searchable-multi-search="inline" data-all-multi-select="true" class="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
       <option value="__ALL__" <%= !filters.skuIds?.length ? 'selected' : '' %>><%= t('all') %></option>
-      <% articleFilterData.skus.forEach(row => { %><option value="<%= row.id %>" data-item-type="<%= row.item_type %>" data-article-id="<%= row.article_id %>" data-group-id="<%= row.group_id || '' %>" data-subgroup-id="<%= row.subgroup_id || '' %>" <%= filters.skuIds?.includes(Number(row.id)) ? 'selected' : '' %>><%= row.name %></option><% }) %>
+      <% articleFilterData.skus.forEach(row => { %><option value="<%= row.id %>" data-category-id="<%= row.category_id || '' %>" data-item-type="<%= row.item_type %>" data-article-id="<%= row.article_id %>" data-group-id="<%= row.group_id || '' %>" data-subgroup-id="<%= row.subgroup_id || '' %>" <%= filters.skuIds?.includes(Number(row.id)) ? 'selected' : '' %>><%= row.name %></option><% }) %>
     </select>
   </div>
 </div>
 <script><%- include('report-article-filters.js') %></script>
+

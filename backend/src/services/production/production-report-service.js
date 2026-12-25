@@ -17,6 +17,7 @@ const {
   getReportAllowedBranchIds,
   normalizeReportBranchIds,
   reportCanFilterAllBranches,
+  toIdListWithAll,
 } = require("../../utils/report-branch-scope");
 
 const toPositiveInt = (value) => {
@@ -265,7 +266,7 @@ const matchesAgingBucket = (selectedBucket, days) => {
 };
 
 const parseSourceSkuIdFromMeta = (meta) => {
-  const raw = meta && typeof meta === "object" ? meta.source_sku_id : null;
+  const raw = toMetaObject(meta).source_sku_id;
   return toPositiveInt(raw);
 };
 
@@ -297,6 +298,10 @@ const getProductionControlReportPageData = async ({ req, input = {} }) => {
     .select("id", localizedNameSelect("product_groups", "name", locale))
     .where({ is_active: true })
     .orderByRaw(`${localizedNameSql("product_groups", locale)} asc`);
+  const categoriesPromise = knex("erp.product_types")
+    .select("id", localizedNameSelect("product_types", "name", locale))
+    .where({ is_active: true })
+    .orderByRaw(`${localizedNameSql("product_types", locale)} asc`);
   const productSubgroupsPromise = knex("erp.product_subgroups as sg")
     .select("sg.id", "sg.name", "sg.group_id")
     .where({ "sg.is_active": true })
@@ -308,40 +313,20 @@ const getProductionControlReportPageData = async ({ req, input = {} }) => {
         .whereIn("i.item_type", ["FG", "SFG"]);
     })
     .orderBy("sg.name", "asc");
-  const articlesPromise = knex("erp.items as i")
-    .select("i.id", "i.name")
-    .where({ "i.is_active": true })
-    .whereIn("i.item_type", ["FG", "SFG"])
-    .whereExists(function whereItemHasActiveSku() {
-      this.select(1)
-        .from("erp.variants as v")
-        .join("erp.skus as s", "s.variant_id", "v.id")
-        .whereRaw("v.item_id = i.id")
-        .andWhere("s.is_active", true);
-    })
-    .orderBy("i.name", "asc");
-  const skusPromise = knex("erp.skus as s")
-    .join("erp.variants as v", "v.id", "s.variant_id")
-    .join("erp.items as i", "i.id", "v.item_id")
-    .select("s.id", "s.sku_code", localizedNameSelect("i", "article_name", locale))
-    .where({ "s.is_active": true, "i.is_active": true })
-    .whereIn("i.item_type", ["FG", "SFG"])
-    .orderBy("s.sku_code", "asc");
+  const articleOptionsPromise = loadReportArticleOptions({ locale, itemTypes: ["FG", "SFG"] });
 
   const { fromDate, toDate } = normalizeDateRange(input);
-  const selectedDeptIds = normalizeIdList(
+  const selectedDeptIds = toIdListWithAll(
     input?.department_ids || input?.departmentIds,
   );
-  const selectedProductGroupIds = normalizeIdList(
+  const selectedProductGroupIds = toIdListWithAll(
     input?.product_group_ids || input?.productGroupIds,
   );
-  const selectedProductSubgroupIds = normalizeIdList(
+  const selectedProductSubgroupIds = toIdListWithAll(
     input?.product_subgroup_ids || input?.productSubgroupIds,
   );
-  const selectedArticleIds = normalizeIdList(
-    input?.article_ids || input?.articleIds,
-  );
-  const selectedSkuIds = normalizeIdList(input?.sku_ids || input?.skuIds);
+  const selectedCategoryIds = toIdListWithAll(input?.category_ids ?? input?.categoryIds);
+  const { articleIds: selectedArticleIds, skuIds: selectedSkuIds } = normalizeReportArticleFilters(input);
   const productionType = normalizeProductionType(
     input?.production_type || input?.productionType,
   );
@@ -364,16 +349,16 @@ const getProductionControlReportPageData = async ({ req, input = {} }) => {
     labours,
     productGroups,
     productSubgroups,
-    articles,
-    skus,
+    categories,
+    articleFilterOptions,
   ] = await Promise.all([
     branchOptionsPromise,
     departmentsPromise,
     laboursPromise,
     productGroupsPromise,
     productSubgroupsPromise,
-    articlesPromise,
-    skusPromise,
+    categoriesPromise,
+    articleOptionsPromise,
   ]);
 
   const filters = {
@@ -387,6 +372,7 @@ const getProductionControlReportPageData = async ({ req, input = {} }) => {
     labourUnassigned: labourSelection.labourUnassigned,
     productGroupIds: selectedProductGroupIds,
     productSubgroupIds: selectedProductSubgroupIds,
+    categoryIds: selectedCategoryIds,
     articleIds: selectedArticleIds,
     skuIds: selectedSkuIds,
     productionType,
@@ -402,8 +388,8 @@ const getProductionControlReportPageData = async ({ req, input = {} }) => {
     labours,
     productGroups,
     productSubgroups,
-    articles,
-    skus,
+    categories,
+    articleFilterOptions,
     productionTypes: [
       { value: "ALL", labelKey: "all" },
       { value: "FG", labelKey: "finished" },
@@ -655,6 +641,7 @@ const getProductionControlReportPageData = async ({ req, input = {} }) => {
           "i.item_type",
           "i.group_id",
           "i.subgroup_id",
+          "i.product_type_id as category_id",
           localizedNameSelect("pg", "group_name", locale),
           localizedNameSelect("sg", "subgroup_name", locale),
         )
@@ -721,6 +708,7 @@ const getProductionControlReportPageData = async ({ req, input = {} }) => {
       product_group_name: String(sku?.group_name || "-"),
       product_subgroup_id: effectiveSubgroupId,
       product_subgroup_name: String(sku?.subgroup_name || "-"),
+      category_id: toPositiveInt(sku?.category_id),
       qty: Number(Number(row.qty || 0).toFixed(3)),
     };
   });
@@ -776,6 +764,8 @@ const getProductionControlReportPageData = async ({ req, input = {} }) => {
   }
 
   const rows = mappedRows.filter((row) => {
+    if (selectedCategoryIds.length && !selectedCategoryIds.includes(row.category_id))
+      return false;
     if (
       selectedSkuIds.length &&
       !selectedSkuIds.includes(row.effective_sku_id)
@@ -3332,3 +3322,4 @@ module.exports = {
   getProductionDepartmentWipBalancesReportPageData,
   getProductionDepartmentWipLedgerReportPageData,
 };
+
