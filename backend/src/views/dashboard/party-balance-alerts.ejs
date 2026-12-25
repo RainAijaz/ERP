@@ -1,5 +1,16 @@
-<div data-party-balance-alerts class="rounded-xl border border-rose-100 bg-rose-50 p-4" aria-live="polite">
-  <h4 class="text-sm font-semibold text-rose-900"><%= t("party_balance_alerts") %></h4>
+<details data-party-balance-alerts class="group rounded-xl border border-rose-100 bg-rose-50">
+  <summary class="flex cursor-pointer list-none items-center gap-3 px-3 py-3 sm:px-4">
+    <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-100 text-rose-700" aria-hidden="true">
+      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 8v5m0 3h.01M10.3 3.9 2.5 17.4A2 2 0 0 0 4.2 20h15.6a2 2 0 0 0 1.7-2.6L13.7 3.9a2 2 0 0 0-3.4 0Z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </span>
+    <span class="min-w-0 flex-1">
+      <span class="block text-sm font-medium text-slate-800"><%= t("party_balance_alerts") %></span>
+      <span data-balance-summary aria-live="polite" class="mt-1 block text-xs text-slate-500"><%= t("loading") %></span>
+    </span>
+    <span data-balance-total class="inline-flex min-w-[2rem] shrink-0 items-center justify-center rounded-full bg-rose-100 px-2 py-1 text-sm font-semibold text-rose-700">-</span>
+    <svg data-balance-chevron class="h-4 w-4 shrink-0 text-rose-700" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m5 7 5 5 5-5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </summary>
+  <div data-balance-details class="border-t border-rose-100 px-3 pb-4 pt-3 sm:px-4">
   <p class="mt-1 text-xs text-slate-600"><%= t("party_balance_alerts_note") %></p>
   <div class="mt-3 grid gap-2 sm:grid-cols-2">
     <div class="rounded-lg border border-rose-100 bg-white px-3 py-2">
@@ -19,11 +30,15 @@
     <a href="/reports/sales/customer-balances?load_report=1&amp;filter_branch_id=0"><%= t("customer_balances_report") %></a>
     <button type="button" data-balance-retry hidden><%= t("dashboard_retry") %></button>
   </div>
-</div>
+  </div>
+</details>
 <script>
 (function () {
   const root = document.querySelector("[data-party-balance-alerts]");
   if (!root) return;
+  root.addEventListener("toggle", () => {
+    root.querySelector("[data-balance-chevron]").classList.toggle("rotate-180", root.open);
+  });
   const labels = <%- JSON.stringify({
     error: t("generic_error"), clear: t("all_clear"),
     receivable: t("receivable"), payable: t("payable"),
@@ -38,6 +53,10 @@
   let timer;
   let stopped = false;
   const render = (data) => {
+    root.querySelector("[data-balance-total]").textContent = String(data.total);
+    root.querySelector("[data-balance-summary]").textContent = data.total
+      ? labels.supplier + ": " + data.suppliers + " · " + labels.customer + ": " + data.customers
+      : labels.clear;
     root.querySelector("[data-balance-suppliers]").textContent =
       String(data.suppliers) + " · " + nf.format(Number(data.supplierAmount));
     root.querySelector("[data-balance-customers]").textContent =
@@ -88,6 +107,7 @@
       if (controller !== active || stopped) return;
       console.error("Error in PartyBalanceAlerts:", error);
       state.textContent = labels.error;
+      root.querySelector("[data-balance-summary]").textContent = labels.error;
       retry.hidden = false;
     } finally {
       clearTimeout(timeout);

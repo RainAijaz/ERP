@@ -13,6 +13,37 @@ const initial = {
   ],
 };
 
+for (const locale of ["en", "ur"]) for (const width of [390, 1366]) {
+  test(`balance alert stays compact until the admin expands it (${locale}, ${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const t = key => resolveTranslation(locale, key);
+    const html = ejs.render(fs.readFileSync(template, "utf8"), { locale, t }, { filename: template });
+    const css = fs.readFileSync(path.resolve(__dirname, "../../public/styles.css"), "utf8");
+    let payload = initial;
+    await page.route("http://compact.test/**", route => {
+      if (new URL(route.request().url()).pathname === "/dashboard/balance-alerts") return route.fulfill({ json: payload });
+      return route.fulfill({ contentType: "text/html", body: '<!doctype html><html dir="' + (locale === "ur" ? "rtl" : "ltr") + '"><head><meta charset="utf-8"><style>' + css + '</style></head><body><div style="max-width:600px;padding:16px">' + html + '</div></body></html>' });
+    });
+    await page.goto("http://compact.test");
+    const root = page.locator("[data-party-balance-alerts]");
+    const summary = root.locator(":scope > summary");
+    await expect(page.locator("[data-balance-total]")).toHaveText("2");
+    await expect(page.locator("[data-balance-summary]")).toHaveText(`${t('supplier')}: 1 · ${t('customer')}: 1`);
+    await expect(page.locator("[data-balance-items]")).toBeHidden();
+    expect((await root.boundingBox()).height).toBeLessThan(125);
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("[data-balance-items]")).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(page.locator("[data-balance-items]")).toBeHidden();
+    payload = { ...initial, suppliers: 2, customers: 1, total: 3 };
+    await page.evaluate(() => window.dispatchEvent(new Event("erp:party-balance-changed")));
+    await expect(page.locator("[data-balance-total]")).toHaveText("3");
+    await expect(page.locator("[data-balance-summary]")).toHaveText(`${t('supplier')}: 2 · ${t('customer')}: 1`);
+    await expect(page.locator("[data-balance-items]")).toBeHidden();
+  });
+}
+
 for (const locale of ["en", "ur"]) {
   test("dashboard renders names/amounts and updates immediately on live change: " + locale, async ({ page }) => {
     let payload = initial;
@@ -26,6 +57,12 @@ for (const locale of ["en", "ur"]) {
       return route.fulfill({ body: '<!doctype html><html><head><meta charset="utf-8"></head><body>' + html + "</body></html>", contentType: "text/html" });
     });
     await page.goto("http://balance.test");
+    await expect(page.locator("[data-party-balance-alerts]")).not.toHaveAttribute("open", "");
+    await expect(page.locator("[data-balance-total]")).toHaveText("2");
+    await expect(page.locator("[data-balance-summary]")).toBeVisible();
+    await expect(page.locator("[data-balance-details]")).toBeHidden();
+    await page.locator("[data-party-balance-alerts] > summary").click();
+    await expect(page.locator("[data-balance-details]")).toBeVisible();
     await expect(page.locator("[data-balance-suppliers]")).toHaveText("1 · 100.00");
     await expect(page.locator("[data-balance-customers]")).toHaveText("1 · 200.00");
     await expect(page.locator("[data-balance-items] li")).toHaveCount(2);
@@ -36,6 +73,8 @@ for (const locale of ["en", "ur"]) {
     await expect(page.locator("[data-balance-items] li")).toHaveCount(0);
     await expect(page.locator("[data-balance-suppliers]")).toHaveText("0 · 0.00");
     await expect(page.locator("[data-balance-state]")).toHaveText(resolveTranslation(locale, "all_clear"));
+    await expect(page.locator("[data-party-balance-alerts]")).toHaveAttribute("open", "");
+    await expect(page.locator("[data-balance-summary]")).toHaveText(resolveTranslation(locale, "all_clear"));
   });
 }
 
@@ -51,6 +90,9 @@ test("failed dashboard load shows retry and recovers", async ({ page }) => {
     return route.fulfill({ body: '<!doctype html><html><head><meta charset="utf-8"></head><body>' + html + "</body></html>", contentType: "text/html" });
   });
   await page.goto("http://balance.test");
+  await expect(page.locator("[data-balance-summary]")).toHaveText(resolveTranslation("en", "generic_error"));
+  await expect(page.locator("[data-balance-details]")).toBeHidden();
+  await page.locator("[data-party-balance-alerts] > summary").click();
   await expect(page.locator("[data-balance-retry]")).toBeVisible();
   fail = false;
   await page.locator("[data-balance-retry]").click();
