@@ -1,0 +1,49 @@
+name: Production report filter checks
+on:
+  pull_request:
+    paths:
+      - 'backend/src/services/production/production-report-service.js'
+      - 'backend/src/services/inventory/report-article-filter-service.js'
+      - 'backend/src/views/reports/production-control.ejs'
+      - 'backend/src/views/base/partials/report-article-filters.*'
+      - 'backend/src/views/base/partials/searchable-select.js'
+      - 'backend/src/utils/report-branch-scope.js'
+      - 'backend/tests/**/production-report-filters*'
+      - '.github/workflows/production-report-filters.yml'
+permissions:
+  contents: read
+jobs:
+  production-filters:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: production_filter_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+      PRODUCTION_FILTER_TEST_DB: '1'
+      PRODUCTION_FILTER_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/production_filter_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: node --test tests/unit/production-report-filters.test.js
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test tests/e2e/production-report-filters.spec.js --reporter=line --workers=1
