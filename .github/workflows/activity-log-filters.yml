@@ -1,0 +1,30 @@
+name: Activity Log filter checks
+on:
+  pull_request:
+    paths:
+      - 'backend/src/views/base/partials/branch-tab-context.js'
+      - 'backend/src/views/base/partials/filter-utils-server.ejs'
+      - 'backend/src/views/administration/audit-logs/**'
+      - 'backend/tests/e2e/activity-log-filters.spec.js'
+      - '.github/workflows/activity-log-filters.yml'
+permissions:
+  contents: read
+jobs:
+  activity-filters:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test tests/e2e/activity-log-filters.spec.js --reporter=line --workers=1
