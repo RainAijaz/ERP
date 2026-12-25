@@ -1,0 +1,45 @@
+name: WhatsApp handling checks
+on:
+  pull_request:
+    paths:
+      - 'backend/src/services/administration/whatsapp-notification-service.js'
+      - 'backend/src/utils/audit-log.js'
+      - 'backend/src/database/ddl/**'
+      - 'backend/src/database/migrations/**'
+      - 'backend/tests/unit/whatsapp-handled-registry.test.js'
+      - '.github/workflows/whatsapp-handled.yml'
+permissions:
+  contents: read
+jobs:
+  whatsapp-handled:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: whatsapp_handled_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+      WHATSAPP_HANDLED_TEST_DB: '1'
+      WHATSAPP_HANDLED_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/whatsapp_handled_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: node --test tests/unit/whatsapp-handled-registry.test.js
