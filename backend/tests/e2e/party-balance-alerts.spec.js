@@ -26,15 +26,13 @@ for (const locale of ["en", "ur"]) {
       return route.fulfill({ body: '<!doctype html><html><head><meta charset="utf-8"></head><body>' + html + "</body></html>", contentType: "text/html" });
     });
     await page.goto("http://balance.test");
-    await expect(page.locator("[data-balance-suppliers]")).toHaveText("1 · 100.00");
-    await expect(page.locator("[data-balance-customers]")).toHaveText("1 · 200.00");
+    await expect(page.locator("[data-balance-suppliers], [data-balance-customers]")).toHaveCount(0);
     await expect(page.locator("[data-balance-items] li")).toHaveCount(2);
     await expect(page.locator("[data-balance-items] img")).toHaveCount(0);
     await expect(page.locator("[data-balance-items] a").first()).toHaveAttribute("href", /supplier-ledger.*party_id=1/);
     payload = { ...initial, suppliers: 0, customers: 0, supplierAmount: "0", customerAmount: "0", total: 0, items: [] };
     await page.evaluate(() => window.dispatchEvent(new Event("erp:party-balance-changed")));
     await expect(page.locator("[data-balance-items] li")).toHaveCount(0);
-    await expect(page.locator("[data-balance-suppliers]")).toHaveText("0 · 0.00");
     await expect(page.locator("[data-balance-state]")).toHaveText(resolveTranslation(locale, "all_clear"));
   });
 }
@@ -64,6 +62,57 @@ test("shared layout and dashboard templates compile", () => {
     expect(() => ejs.compile(fs.readFileSync(filename, "utf8"), { filename })).not.toThrow();
   }
 });
+
+for (const width of [390, 980, 1440]) {
+  test("alerts stay collapsed until opened at width " + width, async ({ page }) => {
+    const filename = path.resolve(__dirname, "../../src/views/dashboard/index.ejs");
+    const html = ejs.render(fs.readFileSync(filename, "utf8"), {
+      locale: "en", isAdmin: true, user: { isAdmin: true }, can: () => true,
+      t: (key) => resolveTranslation("en", key),
+      metrics: { kpis: {}, alerts: { overdueReceivables: 2 } }, branchBreakdown: null,
+      dashboard: { recentVouchers: [], summary: {} },
+      dashboardPeriod: { mode: "rolling", today: "2026-12-26" },
+      analyticsRange: { period: "last30", from: "2026-11-27", to: "2026-12-26" },
+      dashboardCurrency: "PKR",
+      formatNumberDisplay: (value) => String(value ?? 0),
+      formatDateDisplay: (value) => value || "-",
+    }, { filename });
+    // Run the actual alert markup and section navigation without loading charts.
+    const alerts = html.match(/<section id="alerts-panel"[\s\S]*?<\/section>/)[0];
+    const navigation = html.match(/<nav[^>]*data-dashboard-navigation[\s\S]*?<\/nav>/)[0];
+    const marker = html.indexOf("const sections = document.querySelector");
+    const script = html.slice(html.lastIndexOf("<script>", marker), html.indexOf("</script>", marker) + 9);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("http://collapse.test/**", (route) => {
+      if (new URL(route.request().url()).pathname === "/dashboard/balance-alerts") {
+        return route.fulfill({ json: initial });
+      }
+      return route.fulfill({ contentType: "text/html", body:
+        "<!doctype html><html><body>" + navigation + alerts + script + "</body></html>" });
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("http://collapse.test");
+    const details = page.locator("#alerts-panel > details");
+    const summary = details.locator(":scope > summary");
+    await expect(details).not.toHaveAttribute("open");
+    await expect(page.locator("[data-party-balance-alerts]")).toBeHidden();
+    await summary.click();
+    await expect(details).toHaveAttribute("open", "");
+    await expect(page.locator("[data-balance-items] li")).toHaveCount(2);
+    await expect(page.locator("[data-balance-suppliers], [data-balance-customers]")).toHaveCount(0);
+    await expect(page.locator("[data-party-balance-alerts]")).toHaveClass(/bg-slate-50/);
+    await page.setViewportSize({ width: width === 1440 ? 390 : 1440, height: 900 });
+    await expect(details).toHaveAttribute("open", "");
+    await summary.click();
+    await expect(details).not.toHaveAttribute("open");
+    await page.locator('[data-dashboard-navigation] a[href="#alerts-panel"]').click();
+    await expect(details).toHaveAttribute("open", "");
+    await page.reload();
+    await expect(details).toHaveAttribute("open", "");
+    expect(errors).toEqual([]);
+  });
+}
 
 
 function liveScripts(locals) {
@@ -134,3 +183,4 @@ test("non-admin browser cannot display a forwarded balance notification", async 
   await expect(page.locator("[data-notif-item]")).toHaveCount(0);
   await expect(page.locator("[data-notif-toast]")).toHaveCount(0);
 });
+
