@@ -26,6 +26,10 @@ for (const locale of ["en", "ur"]) {
       return route.fulfill({ body: '<!doctype html><html><head><meta charset="utf-8"></head><body>' + html + "</body></html>", contentType: "text/html" });
     });
     await page.goto("http://balance.test");
+    await expect(page.locator("[data-balance-count]")).toHaveText("2");
+    await expect(page.locator("[data-party-balance-alerts]")).not.toHaveAttribute("open");
+    await page.locator("[data-party-balance-alerts] > summary").click();
+    await expect(page.locator("[data-balance-content]")).toBeVisible();
     await expect(page.locator("[data-balance-suppliers], [data-balance-customers]")).toHaveCount(0);
     await expect(page.locator("[data-balance-items] li")).toHaveCount(2);
     await expect(page.locator("[data-balance-items] img")).toHaveCount(0);
@@ -33,6 +37,8 @@ for (const locale of ["en", "ur"]) {
     payload = { ...initial, suppliers: 0, customers: 0, supplierAmount: "0", customerAmount: "0", total: 0, items: [] };
     await page.evaluate(() => window.dispatchEvent(new Event("erp:party-balance-changed")));
     await expect(page.locator("[data-balance-items] li")).toHaveCount(0);
+    await expect(page.locator("[data-balance-count]")).toHaveText("0");
+    await expect(page.locator("[data-party-balance-alerts]")).toHaveAttribute("open", "");
     await expect(page.locator("[data-balance-state]")).toHaveText(resolveTranslation(locale, "all_clear"));
   });
 }
@@ -49,6 +55,9 @@ test("failed dashboard load shows retry and recovers", async ({ page }) => {
     return route.fulfill({ body: '<!doctype html><html><head><meta charset="utf-8"></head><body>' + html + "</body></html>", contentType: "text/html" });
   });
   await page.goto("http://balance.test");
+  await expect(page.locator("[data-balance-count]")).toHaveText("—");
+  await expect(page.locator("[data-party-balance-alerts]")).not.toHaveAttribute("open");
+  await page.locator("[data-party-balance-alerts] > summary").click();
   await expect(page.locator("[data-balance-retry]")).toBeVisible();
   fail = false;
   await page.locator("[data-balance-retry]").click();
@@ -64,7 +73,7 @@ test("shared layout and dashboard templates compile", () => {
 });
 
 for (const width of [390, 980, 1440]) {
-  test("alerts stay collapsed until opened at width " + width, async ({ page }) => {
+  test("balance reversal row stays collapsed while other alerts remain visible at width " + width, async ({ page }) => {
     const filename = path.resolve(__dirname, "../../src/views/dashboard/index.ejs");
     const html = ejs.render(fs.readFileSync(filename, "utf8"), {
       locale: "en", isAdmin: true, user: { isAdmin: true }, can: () => true,
@@ -93,22 +102,30 @@ for (const width of [390, 980, 1440]) {
     });
     await page.setViewportSize({ width, height: 900 });
     await page.goto("http://collapse.test");
-    const details = page.locator("#alerts-panel > details");
+    const details = page.locator("details[data-party-balance-alerts]");
     const summary = details.locator(":scope > summary");
     await expect(details).not.toHaveAttribute("open");
-    await expect(page.locator("[data-party-balance-alerts]")).toBeHidden();
+    await expect(details).toBeVisible();
+    await expect(page.locator("[data-balance-content]")).toBeHidden();
+    await expect(page.locator('#alerts-panel a[href="/reports/sales/customer-balances"]')).toBeVisible();
+    await expect(page.locator("[data-balance-count]")).toHaveText("2");
     await summary.click();
     await expect(details).toHaveAttribute("open", "");
     await expect(page.locator("[data-balance-items] li")).toHaveCount(2);
     await expect(page.locator("[data-balance-suppliers], [data-balance-customers]")).toHaveCount(0);
-    await expect(page.locator("[data-party-balance-alerts]")).toHaveClass(/bg-slate-50/);
+    await expect(details).toHaveClass(/bg-white/);
     await page.setViewportSize({ width: width === 1440 ? 390 : 1440, height: 900 });
     await expect(details).toHaveAttribute("open", "");
     await summary.click();
     await expect(details).not.toHaveAttribute("open");
     await page.locator('[data-dashboard-navigation] a[href="#alerts-panel"]').click();
-    await expect(details).toHaveAttribute("open", "");
+    await expect(details).not.toHaveAttribute("open");
+    await page.evaluate(() => window.dispatchEvent(new Event("erp:party-balance-changed")));
+    await expect(details).not.toHaveAttribute("open");
     await page.reload();
+    await expect(details).not.toHaveAttribute("open");
+    await summary.focus();
+    await summary.press("Enter");
     await expect(details).toHaveAttribute("open", "");
     expect(errors).toEqual([]);
   });
