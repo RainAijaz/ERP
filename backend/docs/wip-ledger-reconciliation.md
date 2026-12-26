@@ -1,6 +1,6 @@
 # WIP availability after a route change
 
-Stock Transfer Out, production hand-offs and WIP reports must use the signed
+Stock Transfer Out, production hand-offs, department physical counts and WIP reports must use the signed
 movement ledger for the same branch, SKU, department and stock state. The balance
 table is derived data. Its excess must not become transferable stock.
 

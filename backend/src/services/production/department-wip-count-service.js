@@ -10,7 +10,9 @@ const {
   adjustWipBalanceTx,
   insertWipLedgerTx,
   resolveWipUnitCost,
+  getCurrentWipBalanceTx,
 } = require("./wip-pool");
+const { loadLedgerWipBalancesTx } = require("./wip-availability-service");
 
 const TYPE = "STOCK_COUNT_ADJ";
 const REASON_CODE = "DEPT_WIP_COUNT";
@@ -81,8 +83,7 @@ const loadDepartmentWipCountArticles = async ({ req, deptId, db = knex }) => {
   const [history, balances] = await Promise.all([
     db("erp.wip_dept_ledger").distinct("sku_id")
       .where({ branch_id: req.branchId, dept_id: id, stock_state: WIP_ON_HAND }),
-    db("erp.wip_dept_balance").select("sku_id", "qty_pairs")
-      .where({ branch_id: req.branchId, dept_id: id, stock_state: WIP_ON_HAND }),
+    loadLedgerWipBalancesTx({ trx: db, branchId: req.branchId, deptId: id, stockState: WIP_ON_HAND }),
   ]);
   const skuIds = [...new Set([...history, ...balances].map((row) => Number(row.sku_id)).filter(positiveId))];
   if (!skuIds.length) return [];
@@ -122,23 +123,19 @@ const applyDepartmentWipCountTx = async ({ trx, voucherId }) => {
     .where({ voucher_header_id: voucherId }).orderBy("line_no");
   if (!lines.length) throw new HttpError(400, "wip_count_lines_required");
 
-  // Validate every snapshot before posting any movement. Row locks protect each balance
-  // from concurrent production postings until this transaction commits.
+  // Validate every snapshot before posting any movement. The shared WIP transaction
+  // lock protects the ledger-based balance from concurrent production and transfers.
   const movements = [];
   for (const line of lines) {
     const skuId = positiveId(line.sku_id);
     const counted = countQty(line.qty);
     const expected = countQty(line.meta?.system_qty);
     if (!skuId || counted === null || expected === null) throw new HttpError(400, "wip_count_invalid_line");
-    await trx("erp.wip_dept_balance").insert({
-      branch_id: header.branch_id, stock_state: WIP_ON_HAND, sku_id: skuId,
-      dept_id: header.dept_id, qty_pairs: 0, cost_value: 0,
-    }).onConflict(["branch_id", "stock_state", "sku_id", "dept_id"]).ignore();
-    const pool = await trx("erp.wip_dept_balance")
-      .select("qty_pairs", "cost_value")
-      .where({ branch_id: header.branch_id, stock_state: WIP_ON_HAND, sku_id: skuId, dept_id: header.dept_id })
-      .forUpdate().first();
-    if (Number(pool.qty_pairs) !== expected || Number(pool.cost_value) !== Number(line.meta?.system_cost)) {
+    const pool = await getCurrentWipBalanceTx({
+      trx, branchId: header.branch_id, stockState: WIP_ON_HAND,
+      skuId, deptId: header.dept_id,
+    });
+    if (Number(pool?.qty_pairs || 0) !== expected || Number(pool?.cost_value || 0) !== Number(line.meta?.system_cost)) {
       throw new HttpError(409, "wip_count_stale_balance");
     }
     const latestLedger = await trx("erp.wip_dept_ledger")
@@ -215,9 +212,9 @@ const createDepartmentWipCount = async ({ req, payload, db = knex }) => db.trans
       throw new HttpError(400, "wip_count_invalid_unit_cost");
     }
     seen.add(skuId);
-    const pool = await trx("erp.wip_dept_balance").select("qty_pairs", "cost_value")
-      .where({ branch_id: req.branchId, stock_state: WIP_ON_HAND, sku_id: skuId, dept_id: deptId })
-      .forUpdate().first();
+    const pool = await getCurrentWipBalanceTx({
+      trx, branchId: req.branchId, stockState: WIP_ON_HAND, skuId, deptId,
+    });
     const latestLedger = await trx("erp.wip_dept_ledger")
       .where({ branch_id: req.branchId, stock_state: WIP_ON_HAND, sku_id: skuId, dept_id: deptId })
       .max({ id: "id" }).first();

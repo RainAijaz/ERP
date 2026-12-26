@@ -36,6 +36,11 @@ before(async () => {
       last_activity_date date,
       primary key(branch_id, stock_state, sku_id, dept_id)
     );
+    CREATE TABLE erp.voucher_header(
+      id bigint primary key, voucher_type_code text, branch_id bigint, voucher_date date, status text
+    );
+    CREATE TABLE erp.wip_count_header(voucher_id bigint primary key, dept_id bigint);
+    CREATE TABLE erp.voucher_line(voucher_header_id bigint, line_no int, sku_id bigint, qty int, meta jsonb);
     CREATE TABLE erp.role_templates(id bigint primary key, name text, is_admin boolean);
     CREATE TABLE erp.users(id bigint primary key, status text, primary_role_id bigint);
     CREATE TABLE erp.activity_log(
@@ -47,7 +52,7 @@ before(async () => {
 });
 
 beforeEach(async () => {
-  await db.raw("TRUNCATE erp.wip_dept_ledger, erp.wip_dept_balance, erp.users, erp.role_templates, erp.activity_log RESTART IDENTITY");
+  await db.raw("TRUNCATE erp.wip_dept_ledger, erp.wip_dept_balance, erp.users, erp.role_templates, erp.activity_log, erp.voucher_header, erp.wip_count_header, erp.voucher_line RESTART IDENTITY");
   await db("erp.role_templates").insert([
     { id: 1, name: "Renamed administrator", is_admin: true },
     { id: 2, name: "Admin", is_admin: false },
@@ -60,6 +65,8 @@ beforeEach(async () => {
 });
 
 after(async () => { await db.destroy(); });
+
+const { applyDepartmentWipCountTx } = require("../../src/services/production/department-wip-count-service");
 
 const identity = { branch_id: 2, sku_id: 1631, dept_id: 57, stock_state: "ON_HAND" };
 const args = { branchId: 2, skuId: 1631, deptId: 57, stockState: "ON_HAND" };
@@ -214,4 +221,26 @@ test("database failures propagate instead of returning cached phantom stock", as
 test("the updated transfer view still compiles with the shared voucher UI", () => {
   const source = fs.readFileSync(path.join(__dirname, "../../src/views/vouchers/stn/index.ejs"), "utf8");
   assert.doesNotThrow(() => ejs.compile(source, { client: true }));
+});
+
+test("a physical count compares against ledger stock, not the overstated cache", async () => {
+  await seedP100();
+  const last = await db("erp.wip_dept_ledger").max({ id: "id" }).first();
+  await db("erp.voucher_header").insert({
+    id: 9000, voucher_type_code: "STOCK_COUNT_ADJ", branch_id: 2,
+    voucher_date: "2026-12-26", status: "APPROVED",
+  });
+  await db("erp.wip_count_header").insert({ voucher_id: 9000, dept_id: 57 });
+  await db("erp.voucher_line").insert({
+    voucher_header_id: 9000, line_no: 1, sku_id: 1631, qty: 42,
+    meta: { system_qty: 594, system_cost: 594, system_ledger_id: Number(last.id) },
+  });
+  await db.transaction((trx) => applyDepartmentWipCountTx({ trx, voucherId: 9000 }));
+  assert.equal((await getCurrentWipBalanceTx({ trx: db, ...args })).qty_pairs, 42);
+  const movement = await db("erp.wip_dept_ledger").where("source_voucher_id", 9000).first();
+  assert.equal(movement.qty_pairs, 552);
+  assert.equal(movement.direction, -1);
+  assert.equal(movement.cost_value, "552.00");
+  await db.transaction((trx) => applyDepartmentWipCountTx({ trx, voucherId: 9000 }));
+  assert.equal(Number((await db("erp.wip_dept_ledger").where("source_voucher_id",9000).count("* as count").first()).count), 1);
 });
