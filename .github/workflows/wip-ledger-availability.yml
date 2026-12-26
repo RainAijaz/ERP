@@ -1,0 +1,45 @@
+name: WIP ledger availability checks
+on:
+  pull_request:
+    paths:
+      - 'backend/src/services/production/**'
+      - 'backend/src/services/inventory/**'
+      - 'backend/src/views/vouchers/stn/**'
+      - 'backend/src/scripts/reconcile-wip-ledger-cache.js'
+      - 'backend/tests/unit/wip-ledger-availability.test.js'
+      - '.github/workflows/wip-ledger-availability.yml'
+permissions:
+  contents: read
+jobs:
+  wip-ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: wip_reconciliation_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+      WIP_RECONCILIATION_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/wip_reconciliation_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: node --check src/scripts/reconcile-wip-ledger-cache.js
+      - run: node --test tests/unit/wip-ledger-availability.test.js

@@ -15,6 +15,8 @@
 const { toLocalDateOnly } = require("../../utils/date-only");
 const { HttpError } = require("../../middleware/errors/http-error");
 
+const { loadLedgerWipBalancesTx, lockWipPoolTx } = require("./wip-availability-service");
+
 const WIP_ON_HAND = "ON_HAND";
 const WIP_IN_TRANSIT = "IN_TRANSIT";
 const WIP_STOCK_STATES = [WIP_ON_HAND, WIP_IN_TRANSIT];
@@ -52,6 +54,8 @@ const adjustWipBalanceTx = async ({
   const normalizedDeptId = toPositiveInt(deptId);
   const normalizedState = normalizeWipStockState(stockState);
   if (!normalizedBranchId || !normalizedSkuId || !normalizedDeptId) return;
+  await lockWipPoolTx({ trx, branchId: normalizedBranchId, skuId: normalizedSkuId,
+    deptId: normalizedDeptId, stockState: normalizedState });
 
   // The conflict target must match the table's primary key exactly. It gained stock_state in
   // 20260828_000112 -- a stale three-column target raises "there is no unique or exclusion
@@ -99,6 +103,7 @@ const insertWipLedgerTx = async ({
 }) => {
   const normalizedQtyPairs = Number(qtyPairs || 0);
   if (!Number.isInteger(normalizedQtyPairs) || normalizedQtyPairs <= 0) return;
+  await lockWipPoolTx({ trx, branchId, skuId, deptId, stockState: normalizeWipStockState(stockState) });
   await trx("erp.wip_dept_ledger").insert({
     branch_id: Number(branchId),
     stock_state: normalizeWipStockState(stockState),
@@ -113,21 +118,15 @@ const insertWipLedgerTx = async ({
 };
 
 const getCurrentWipBalanceTx = async ({
-  trx,
-  branchId,
-  skuId,
-  deptId,
-  stockState = WIP_ON_HAND,
-}) =>
-  trx("erp.wip_dept_balance")
-    .select("qty_pairs", "cost_value")
-    .where({
-      branch_id: Number(branchId),
-      stock_state: normalizeWipStockState(stockState),
-      sku_id: Number(skuId),
-      dept_id: Number(deptId),
-    })
-    .first();
+  trx, branchId, skuId, deptId, stockState = WIP_ON_HAND,
+}) => {
+  const state = normalizeWipStockState(stockState);
+  await lockWipPoolTx({ trx, branchId, skuId, deptId, stockState: state });
+  const rows = await loadLedgerWipBalancesTx({
+    trx, branchId, skuIds: [skuId], deptId, stockState: state,
+  });
+  return rows[0];
+};
 
 // Pool cost is carried in aggregate, so a partial move has to take its proportional share.
 const resolveWipUnitCost = (pool) => {

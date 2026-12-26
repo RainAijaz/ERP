@@ -5,6 +5,7 @@ const {
   logVoucherApprovalWriteTx,
 } = require("../../utils/approval-activity-log");
 const { toLocalDateOnly } = require("../../utils/date-only");
+const { loadLedgerWipBalancesTx } = require("../production/wip-availability-service");
 const { normalizeConversionFactor } = require("../../utils/uom-conversion");
 const { resolveBomStockCostTx } = require("../bom/bom-stock-cost-service");
 const {
@@ -2691,10 +2692,10 @@ const assessWipTransferSourceStageTx = async ({
     const skuId = Number(line.sku_id);
     requiredBySku.set(skuId, Number(requiredBySku.get(skuId) || 0) + Number(line.meta.transfer_qty_pairs || 0));
   }
-  const poolRows = await trx("erp.wip_dept_balance")
-    .select("sku_id", "dept_id", "qty_pairs")
-    .where({ branch_id: Number(req.branchId), stock_state: WIP_ON_HAND })
-    .whereIn("sku_id", [...requiredBySku.keys()]);
+  const poolRows = await loadLedgerWipBalancesTx({
+    trx, branchId: req.branchId, stockState: WIP_ON_HAND,
+    skuIds: [...requiredBySku.keys()],
+  });
   const availableBySkuDept = new Map(poolRows.map((row) => [
     Number(row.sku_id) + ":" + Number(row.dept_id),
     Number(row.qty_pairs || 0),
@@ -5121,10 +5122,7 @@ const loadStockTransferVoucherOptions = async ({
       .select("ps.id", "ps.name", "ps.name_ur", "ps.dept_id")
       .where("ps.is_active", true)
       .orderBy("ps.name", "asc"),
-    knex("erp.wip_dept_balance")
-      .select("sku_id", "dept_id", "qty_pairs")
-      .where({ branch_id: Number(req.branchId), stock_state: "ON_HAND" })
-      .andWhere("qty_pairs", ">", 0),
+    loadLedgerWipBalancesTx({ trx: knex, branchId: req.branchId, stockState: WIP_ON_HAND }),
   ]);
 
   const destinationBranches = (branchRows || [])
