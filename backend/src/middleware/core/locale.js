@@ -6001,3 +6001,14 @@ Object.assign(translations.ur, {
   "supplier_balance_receivable": "وصول طلب بیلنس والے سپلائر",
   "customer_balance_payable": "قابل ادا بیلنس والے کسٹمر"
 });
+
+Object.assign(translations.en, {
+  wip_source_stage: "Source stage",
+  wip_available_now: "Available now",
+  wip_available_now_help: "Current stock at the source branch and source stage, from posted WIP movements. Other stages and stock in transit are separate.",
+});
+Object.assign(translations.ur, {
+  wip_source_stage: "بھیجنے کا مرحلہ",
+  wip_available_now: "اب دستیاب مقدار",
+  wip_available_now_help: "بھیجنے والی برانچ اور مرحلے کی موجودہ مقدار، پوسٹ شدہ زیر تکمیل مال کی نقل و حرکت کے مطابق۔ دوسرے مراحل اور راستے میں موجود مال الگ ہیں۔",
+});

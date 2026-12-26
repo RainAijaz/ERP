@@ -1,4 +1,5 @@
 const knex = require("../../db/knex");
+const { wipLedgerBalanceQuery } = require("./wip-availability-service");
 const { HttpError } = require("../../middleware/errors/http-error");
 const { queueAuditLog } = require("../../utils/audit-log");
 const {
@@ -2535,15 +2536,10 @@ const validateLossLinesTx = async ({
             "Production department is required for DVC abandon",
           );
 
-        const pool = await trx("erp.wip_dept_balance")
-          .select("qty_pairs")
-          .where({
-            branch_id: req.branchId,
-            stock_state: WIP_ON_HAND,
-            sku_id: Number(skuId),
-            dept_id: Number(deptId),
-          })
-          .first();
+        const pool = await getCurrentWipBalanceTx({
+          trx, branchId: req.branchId, stockState: WIP_ON_HAND,
+          skuId: Number(skuId), deptId: Number(deptId),
+        });
 
         if (Number(pool?.qty_pairs || 0) < Number(qty)) {
           throw new HttpError(
@@ -4235,7 +4231,7 @@ const findBetterGradeSourcePoolsTx = async ({
   // Target already at top rank: nothing better exists to convert from.
   if (!Number.isFinite(targetGradeRank) || targetGradeRank <= 1) return [];
 
-  const pools = await trx("erp.wip_dept_balance as wb")
+  const pools = await trx.from(wipLedgerBalanceQuery(trx).as("wb"))
     .join("erp.skus as s", "s.id", "wb.sku_id")
     .join("erp.variants as v", "v.id", "s.variant_id")
     .leftJoin("erp.grades as g", "g.id", "v.grade_id")
